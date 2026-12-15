@@ -46,3 +46,11 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual(mod.validate(d)[0],[])
                 d["total"]=f"{total+Decimal('.01'):.2f}";self.assertIn("Net + VAT does not equal total",mod.validate(d)[0])
 if __name__=="__main__":unittest.main()
+
+class MultilingualTests(unittest.TestCase):
+    def test_dutch_invoice_label_and_decimal_normalization(self):
+        text="FACTUUR\nLeverancier: Tulip\nFactuurnummer: NL-01\nDatum: 2026-12-01\nValuta: EUR\nNetto: 100,00\nBTW: 21,00\nTotaal: 121,00\nOmschrijving: Kantoorartikelen"
+        result=mod.extract(text)
+        self.assertEqual(result["type"],"invoice")
+        self.assertEqual(result["total"],"121.00")
+        self.assertEqual(mod.validate(result),([], "6300"))

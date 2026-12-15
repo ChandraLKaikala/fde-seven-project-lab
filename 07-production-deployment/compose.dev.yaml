@@ -1,0 +1,31 @@
+# Docker Compose development stack. No paid resources or externally bound services.
+services:
+  mongo:
+    image: mongo:7
+    volumes: [mongodb-dev:/data/db]
+    healthcheck:
+      test: ["CMD","mongosh","--quiet","--eval","db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile.dev
+    environment: {MONGO_URI: mongodb://mongo:27017, MEDIA_DIR: /media}
+    volumes: [media-data:/media,./server:/src,go-cache:/go/pkg/mod]
+    depends_on:
+      mongo: {condition: service_healthy}
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.dev
+    environment: {VITE_DEV_API: "http://server:8080"}
+    volumes: [./client:/src,client-modules:/src/node_modules]
+    ports: ["127.0.0.1:8086:5173"]
+    depends_on: [server]
+volumes:
+  mongodb-dev:
+  go-cache:
+  client-modules:
+  media-data:

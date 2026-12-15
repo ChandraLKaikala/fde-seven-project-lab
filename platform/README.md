@@ -14,3 +14,13 @@ Open http://localhost:8080. The browser sends real HTTP requests through nginx: 
 **Test:** `python platform/runtime/smoke.py` runs against Docker. `RUN_REAL_MODEL=1 python platform/runtime/smoke.py` additionally runs actual RAG, LangGraph and LLM evaluations after pulling models. GitHub Actions runs both, plus real browser UI tests. Never claim the small local model meets enterprise quality: see measured scores.
 
 **Security:** This is an educational single-user local deployment. Loopback binding, fictional data, and scoped keys prevent accidental exposure; public browser mode stores data on the device. Change local demo secrets/keys and add TLS/auth/authorization, validation, backups, and rate limiting before any production use.
+
+## v4 tutorial extensions
+Default Compose still uses Chroma. To run PostgreSQL vector retrieval instead, use:
+```sh
+docker compose -f compose.yaml -f compose.pgvector.yaml up --build -d
+docker compose restart portal
+```
+When switching back, run the default Compose command again. The additional local database volume persists. Knowledge uploads require the finance demo key; public documents cannot link to restricted source IDs. Graph retrieval expands explicit links and corrective mode uses a bounded synonym retry. The optional ColPali CLI is separate to avoid a large model download.
+
+Agent chat and writing use Ollama; the binary calculator works independently. Article output requires human review. Evaluations accept a public GitHub URL or owner/repo, using an anonymous bounded API request. Docker media uploads are limited to 10 MB and remain in a named volume; Pages media stays in IndexedDB. Do not expose these unauthenticated demo services to the internet.

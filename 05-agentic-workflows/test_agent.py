@@ -18,3 +18,23 @@ class TestAgent(unittest.TestCase):
                 result=workflow.invoke(Command(resume=True),config)
                 self.assertIn("Approved simulation",result["result"])
 if __name__=="__main__":unittest.main()
+
+class TestCourseApps(unittest.TestCase):
+    def test_calculator_and_thread_memory(self):
+        from course_apps import chat_graph,calculate
+        from langchain_core.messages import HumanMessage,AIMessage
+        self.assertIsNone(calculate("__import__('os')"))
+        with SqliteSaver.from_conn_string(":memory:") as cp:
+            g=chat_graph(cp);conf={"configurable":{"thread_id":"chat-test"}}
+            out=g.invoke({"messages":[HumanMessage(content="calculate 25 * 4")]},conf)
+            self.assertIn("100",out["messages"][-1].content)
+            self.assertEqual(out["active_tool"],"calculator")
+            out=g.invoke({"messages":[HumanMessage(content="2+3")]},conf)
+            self.assertEqual(len(out["messages"]),4)
+            self.assertIn("5",out["messages"][-1].content)
+    def test_writer_stages(self):
+        from course_apps import writer_graph
+        with patch("course_apps.call_writer",side_effect=["Outline","Draft","Critique","Revised"]):
+            out=writer_graph().invoke({"topic":"Local workbench","notes":"Test source notes"})
+        self.assertEqual(out["stages"],["outline","draft","review","revise"])
+        self.assertEqual(out["final"],"Revised")

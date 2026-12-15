@@ -1,6 +1,17 @@
 # FDE Seven Project Lab
 
-## Workbench v3.0
+## Workbench v4.0 — tutorial alignment expansion
+
+- Customer discovery risk register, mitigations and export; multilingual labeled invoice parsing and scanned PDF OCR.
+- SQLAlchemy/Alembic schema migrations, indexed vote aggregation and bounded post search.
+- Knowledge ingestion (TXT, MD, PDF and image OCR), role-scoped graph traversal and LangGraph corrective retrieval; optional local pgvector and ColPali visual retrieval lab.
+- Three agent applications: travel plan with approval, persistent conversational assistant with calculator, and four-stage writing workflow.
+- Actual public GitHub changelog evidence, prompt variants, experiment history and feedback.
+- Local video catalog with IndexedDB browser storage or Go Range streaming and MongoDB metadata, Docker development stack and opt-in GHCR workflow.
+
+See [the detailed course map](docs/tutorial-alignment.md) for exact coverage and remaining differences. The full backend is local; the public browser port deliberately does not claim to run Python, Go, PostgreSQL or MongoDB.
+
+## Prior v3 enhancements
 
 - Redesigned project overview with real local activity counts, service health, responsive navigation, dark mode, and keyboard project search (Ctrl/Cmd+K). Theme changes are stored locally and encoded in the URL; environments that clear local storage or rewrite navigation URLs may require selecting the theme again.
 - Instant policy evidence without downloading a model; opt-in semantic retrieval with per-role vector-index caching and explicit cited excerpt fallback.

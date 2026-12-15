@@ -1,0 +1,22 @@
+# Optional local alternative to Chroma, matching the PostgreSQL/pgvector course chapter.
+services:
+  vector-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${VECTOR_PASSWORD:-local-vector-demo-only}
+    volumes: [vector-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U rag -d rag"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  rag:
+    environment:
+      RAG_VECTOR_URL: "postgresql://rag:${VECTOR_PASSWORD:-local-vector-demo-only}@vector-db:5432/rag"
+    depends_on:
+      vector-db:
+        condition: service_healthy
+volumes:
+  vector-data:

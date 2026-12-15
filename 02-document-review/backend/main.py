@@ -31,8 +31,11 @@ def extract(text):
     def field(name):
         m=re.search(r"(?im)^\s*"+name+r"\s*:\s*(.+?)\s*$",text)
         return m.group(1).strip() if m else None
-    kind="receipt" if re.search(r"(?im)^\s*receipt\b",text) else "invoice" if re.search(r"(?im)^\s*invoice\b",text) else "unknown"
-    values={"type":kind,"vendor":field("(?:vendor|supplier)"),"document_number":field("(?:invoice|receipt)(?: number| no| #)?"),"date":field("date"),"currency":field("currency"),"net":field("net"),"vat":field("(?:vat|tax)"),"total":field("total"),"description":field("description")}
+    kind="receipt" if re.search(r"(?im)^\s*(?:receipt|bon|quittung|reçu)\b",text) else "invoice" if re.search(r"(?im)^\s*(?:invoice|factuur|rechnung|facture)\b",text) else "unknown"
+    values={"type":kind,"vendor":field("(?:vendor|supplier|leverancier|lieferant|fournisseur)"),"document_number":field("(?:(?:invoice|receipt)(?: number| no| #)?|factuurnummer|rechnungsnummer|bonnummer|numéro de facture|numéro de reçu)"),"date":field("(?:date|datum)"),"currency":field("(?:currency|valuta|währung|devise)"),"net":field("(?:net|netto)"),"vat":field("(?:vat|tax|btw|mwst|tva)"),"total":field("(?:total|totaal|gesamt)"),"description":field("(?:description|omschrijving|beschreibung)")}
+    for k in ("net","vat","total"):
+        # Only unambiguous comma decimals are normalized; ambiguous grouping is reviewed.
+        if values[k] and re.fullmatch(r"\d+,\d{2}",values[k]):values[k]=values[k].replace(",",".")
     return values
 
 def validate(d):
@@ -50,7 +53,7 @@ def validate(d):
         if vals[0]+vals[1]!=vals[2]: errors.append("Net + VAT does not equal total")
     except (InvalidOperation,TypeError,KeyError): errors.append("Amounts must be nonnegative decimal values with at most two fractional digits")
     desc=(d.get("description") or "").lower()
-    gl=next((code for term,code in [("cleaning","6100"),("repair","6200"),("office","6300"),("travel","6400")] if term in desc),None)
+    gl=next((code for term,code in [("cleaning","6100"),("schoonmaak","6100"),("reinigung","6100"),("nettoyage","6100"),("repair","6200"),("reparatie","6200"),("reparatur","6200"),("réparation","6200"),("office","6300"),("kantoor","6300"),("büro","6300"),("bureau","6300"),("travel","6400"),("reis","6400"),("reise","6400"),("voyage","6400")] if term in desc),None)
     if not gl: errors.append("No GL suggestion; manual correction required")
     return errors,gl
 
@@ -60,9 +63,16 @@ def file_text(name,body):
     if ext==".pdf":
         with pdfplumber.open(io.BytesIO(body)) as pdf:
             if len(pdf.pages)>30: raise ValueError("PDF has too many pages")
-            txt="\n".join(p.extract_text() or "" for p in pdf.pages)
-        if not txt.strip(): raise ValueError("Scanned PDF unsupported; convert to image for local OCR")
-        return txt
+            texts=[p.extract_text() or "" for p in pdf.pages]
+            blank=[i for i,t in enumerate(texts) if not t.strip()]
+            if len(blank)>8:raise ValueError("Scanned PDF OCR limit: eight pages")
+            for i in blank:
+                page=pdf.pages[i]
+                if page.width*page.height>2_000_000:raise ValueError("PDF page dimensions too large")
+                with tempfile.TemporaryDirectory() as tmp:
+                    path=Path(tmp)/"page.png";page.to_image(resolution=150).original.save(path)
+                    texts[i]=subprocess.run(["tesseract",str(path),"stdout"],capture_output=True,text=True,check=True,timeout=25).stdout
+        return "\n".join(texts)
     if ext in (".png",".jpg",".jpeg"):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/("input"+ext);path.write_bytes(body)

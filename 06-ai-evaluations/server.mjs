@@ -4,6 +4,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {dataset,task,scorers} from './changelog.mjs';
 import {llmTask} from './llm-task.mjs';
+import {repositoryEvidence} from './github-changelog.mjs';
 const DATA=process.env.EVAL_DATA_DIR||'./data';
 await fs.mkdir(DATA,{recursive:true});
 let busy=false;
@@ -20,17 +21,22 @@ const srv=http.createServer(async(req,res)=>{
  if(req.method==='GET'&&url.pathname==='/feedback')return send(res,200,(await lines('feedback.jsonl')).reverse().slice(0,100));
  if(req.method==='POST'&&url.pathname==='/run'){
    const body=await read(req);if(!['reference','llm','regression'].includes(body.mode))return send(res,422,{error:'Choose reference, llm or regression'});
+   const variant=body.variant||'structured';
+   if(!['structured','compact'].includes(variant))return send(res,422,{error:'Unknown prompt variant'});
    if(busy)return send(res,409,{error:'Evaluation already running'});
    busy=true;
    try{
     const results=[];
-    for(const [i,c] of dataset.entries()){
-      const start=performance.now();let output=body.mode==='llm'?await llmTask(c.input):task(c.input);
+    let evidence=null;
+    if(body.repository){try{evidence=await repositoryEvidence(body.repository)}catch(e){return send(res,422,{error:e.message})}}
+    const cases=evidence?[{input:evidence.input,expected:evidence.expected}]:dataset;
+    for(const [i,c] of cases.entries()){
+      const start=performance.now();let output=body.mode==='llm'?await llmTask(c.input,variant):task(c.input);
       if(body.mode==='regression'&&i===0)output='- Fabricated change [unknown]';
       results.push({case_id:i+1,input:c.input,expected:c.expected,output,latency_ms:Math.round(performance.now()-start),scores:scorers({...c,output})});
     }
     const averages=Object.fromEntries(['accuracy','completeness','formatting'].map(k=>[k,results.reduce((s,r)=>s+r.scores[k],0)/results.length]));
-    const report={id:randomUUID(),timestamp:new Date().toISOString(),mode:body.mode,averages,results,passed:Object.values(averages).every(x=>x===1)};
+    const report={id:randomUUID(),timestamp:new Date().toISOString(),mode:body.mode,variant,source:evidence?{repo:evidence.repo,description:evidence.source,notice:evidence.notice,total:evidence.total} : null,averages,results,passed:Object.values(averages).every(x=>x===1)};
     await append('runs.jsonl',report);return send(res,201,report);
    }finally{busy=false}
  }

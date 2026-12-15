@@ -41,3 +41,41 @@ class TestRag(unittest.TestCase):
         self.assertEqual(answer["answer_mode"],"no matching evidence")
         self.assertEqual(answer["sources"],[])
 if __name__=="__main__":unittest.main()
+
+class TestAdvanced(unittest.TestCase):
+    def setUp(self):
+        import tempfile,os
+        self.tmp=tempfile.TemporaryDirectory()
+        self.env=patch.dict(os.environ,{"RAG_CORPUS_DB":self.tmp.name+"/corpus.sqlite"})
+        self.env.start()
+    def tearDown(self):
+        self.env.stop();self.tmp.cleanup()
+    def test_ingestion_role_and_graph(self):
+        from corpus import create,NewDocument
+        from advanced import graph_query,corrective
+        restricted=create(NewDocument(title="Secret accounting",text="Quasar approvals use account 9911.",role="finance",links=["finance-02"]),["finance-02"])
+        self.assertNotIn(restricted["id"],[x["id"] for x in rag.permitted("employee")])
+        self.assertIn("9911",rag.query("Quasar approvals","finance","keyword")["answer"])
+        out=graph_query("duplicate vendor invoice","finance")
+        self.assertTrue(out["graph"])
+        public=graph_query("expense receipts","employee")
+        self.assertTrue(all(not x["id"].startswith("finance") for x in public["sources"]))
+        self.assertTrue(all(not x["to"].startswith("finance") for x in public["graph"]))
+        out=corrective("reimbursement","employee")
+        self.assertIn("30 days",out["answer"])
+        self.assertIn("expand query with known synonyms",out["steps"])
+    def test_reject_unknown_links(self):
+        from corpus import create,NewDocument
+        with self.assertRaises(ValueError):create(NewDocument(title="Test policy",text="This is a test policy.",links=["unknown"]),[])
+
+class TestVisualManifest(unittest.TestCase):
+    def test_role_filter_before_loading_model_or_images(self):
+        import tempfile,json
+        from pathlib import Path
+        from visual_search import select_documents
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"all.png").write_bytes(b"fixture")
+            manifest=root/"manifest.json"
+            manifest.write_text(json.dumps([{"id":"public","path":"all.png","role":"all"},{"id":"private","path":"missing.png","role":"finance"}]))
+            self.assertEqual([x[0] for x in select_documents(manifest,"employee")],["public"])
+            with self.assertRaises(ValueError):select_documents(manifest,"finance")

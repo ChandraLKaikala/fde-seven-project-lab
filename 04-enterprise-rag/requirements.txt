@@ -4,3 +4,7 @@ langchain-ollama>=0.3,<2
 langchain-text-splitters>=0.3,<2
 fastapi>=0.115,<1
 uvicorn>=0.34,<1
+langgraph>=0.6,<2
+psycopg[binary]>=3.2,<4
+pypdf>=5,<7
+python-multipart>=0.0.20,<1

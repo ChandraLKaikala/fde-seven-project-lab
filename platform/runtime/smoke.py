@@ -61,3 +61,35 @@ task=call("deployment/api/tasks","POST",{"title":"Actual MongoDB CI task"})
 assert call("deployment/api/tasks/"+task["id"],"PATCH")["done"]
 assert any(x["id"]==task["id"] and x["done"] for x in call("deployment/api/tasks"))
 print("Go/MongoDB task persistence passed",flush=True)
+
+risk=call("discovery/risks","POST",{"title":"Incorrect invoice values","owner":"Finance","likelihood":3,"impact":4,"mitigation":"Validate source totals","status":"open"})
+assert call("discovery/risks/"+str(risk["id"]),"PUT",{**risk,"status":"mitigated"})["status"]=="mitigated"
+finance={"Authorization":"Bearer local-finance-demo"}
+doc=call("rag/documents","POST",{"title":"Quasar project approval","role":"finance","text":"Quasar expense approvals require account 9911.","links":["finance-02"]},finance)
+assert doc["id"] not in {x["id"] for x in call("rag/documents",headers=employee)}
+graph=call("rag/ask","POST",{"question":"Quasar approvals","mode":"graph"},finance)
+assert graph["graph"] and "9911" in graph["answer"]
+corrected=call("rag/ask","POST",{"question":"reimbursement","mode":"corrective"},employee)
+assert "30 days" in corrected["answer"] and len(corrected["steps"])>=3
+key={"X-Workspace-Key":"local-agent-demo"}
+chat=call("agents/chat","POST",{"message":"calculate 25 * 4"},key)
+assert "100" in chat["messages"][-1]["content"] and chat["active_tool"]=="calculator"
+chat=call("agents/chat","POST",{"message":"2+3","thread_id":chat["thread_id"]},key)
+assert len(chat["messages"])==4 and "5" in chat["messages"][-1]["content"]
+if os.getenv("RUN_REAL_MODEL")=="1":
+    writing=call("agents/writer","POST",{"topic":"Local AI","notes":"Local models avoid API fees. Hardware affects speed. Human review is required."},key,timeout=300)
+    assert writing["stages"]==["outline","draft","review","revise"] and writing["final"]
+    print("Real LangGraph model writer completed",flush=True)
+print("Extended risk, graph retrieval, corrective retrieval, and chat workflows passed",flush=True)
+# Verify actual Go media storage and byte-range handling with a tiny format-header fixture.
+# This fixture is not a playable clip, and the assertion is strictly a transport test.
+boundary="fde-test-boundary"
+video=b"\x00\x00\x00\x18ftypisom"+b"\x00"*64
+body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nCI media fixture\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.mp4\"\r\nContent-Type: video/mp4\r\n\r\n").encode()+video+f"\r\n--{boundary}--\r\n".encode()
+req=urllib.request.Request(BASE+"deployment/api/media",data=body,headers={"Content-Type":"multipart/form-data; boundary="+boundary},method="POST")
+with urllib.request.urlopen(req,timeout=30) as response:media=json.loads(response.read())
+assert any(x["id"]==media["id"] for x in call("deployment/api/media"))
+req=urllib.request.Request(BASE+"deployment/api/media/"+media["id"]+"/stream",headers={"Range":"bytes=0-11"})
+with urllib.request.urlopen(req,timeout=30) as response:
+    assert response.status==206 and response.read()==video[:12]
+print("Go media metadata persistence and HTTP Range transport passed",flush=True)

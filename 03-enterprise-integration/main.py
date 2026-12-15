@@ -2,7 +2,7 @@
 import os, hashlib, secrets, hmac
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, String, Integer, Text, ForeignKey, UniqueConstraint, select, func
@@ -29,7 +29,7 @@ class Vote(Base):
     __tablename__="votes"
     user_id:Mapped[int]=mapped_column(ForeignKey("users.id"),primary_key=True)
     post_id:Mapped[int]=mapped_column(ForeignKey("posts.id"),primary_key=True)
-Base.metadata.create_all(engine)
+if os.getenv("SCHEMA_MANAGED")!="1":Base.metadata.create_all(engine)
 app=FastAPI(title="Enterprise Integration · Posts API")
 def get_db():
     with SessionLocal() as db: yield db
@@ -67,7 +67,11 @@ def login(form:Annotated[OAuth2PasswordRequestForm,Depends()],db:Db):
     if not u or not hmac.compare_digest(u.password_hash,hash_password(form.password,u.password_hash.split(":")[0])): raise HTTPException(401,"Invalid credentials")
     return {"access_token":jwt.encode({"sub":str(u.id),"exp":datetime.now(timezone.utc)+timedelta(hours=1)},SECRET,algorithm="HS256"),"token_type":"bearer"}
 @app.get("/posts")
-def list_posts(db:Db,user:Auth): return [post_dict(p,db) for p in db.scalars(select(Post).order_by(Post.id))]
+def list_posts(db:Db,user:Auth,limit:Annotated[int,Query(ge=1,le=100)]=100,offset:Annotated[int,Query(ge=0)]=0,search:Annotated[str,Query(max_length=100)]=""):
+    stmt=select(Post,func.count(Vote.user_id)).outerjoin(Vote,Vote.post_id==Post.id)
+    if search:stmt=stmt.where(Post.title.ilike("%"+search+"%"))
+    stmt=stmt.group_by(Post.id).order_by(Post.id).offset(offset).limit(limit)
+    return [{"id":p.id,"title":p.title,"content":p.content,"owner_id":p.owner_id,"votes":count} for p,count in db.execute(stmt)]
 @app.post("/posts",status_code=201)
 def create(data:PostInput,db:Db,user:Auth):
     p=Post(**data.model_dump(),owner_id=user.id);db.add(p);db.commit();return post_dict(p,db)

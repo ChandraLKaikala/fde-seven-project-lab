@@ -17,10 +17,12 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: pip install -r 03-enterprise-integration/requirements.txt
       - run: cd 03-enterprise-integration && python -m unittest -v test_api
+      - run: cd 03-enterprise-integration && DATABASE_URL=sqlite:///migration-ci.db alembic upgrade head
+      - run: cd 03-enterprise-integration && DATABASE_URL=sqlite:///migration-ci.db alembic current
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test 06-ai-evaluations/test-scorers.mjs
+      - run: node --test 06-ai-evaluations/test-*.mjs
       - run: cd 06-ai-evaluations && node run.mjs
       - run: cd 02-document-review/frontend && npm install && npm run build
   framework-tests:

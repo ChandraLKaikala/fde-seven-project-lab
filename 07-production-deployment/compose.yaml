@@ -20,3 +20,4 @@ services:
     depends_on: [server]
 volumes:
   mongodb:
+  media-data:

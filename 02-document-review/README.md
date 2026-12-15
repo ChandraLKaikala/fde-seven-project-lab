@@ -10,3 +10,6 @@ The optional ollama_extract.py provides typed local LLM extraction; set EXTRACTI
 ### Exact Azure service option (not required or free-guaranteed)
 If you already have the tutorial's Azure resources, install requirements-azure.txt.
 Set the five AZURE_ variables defined by azure_extract.py, set EXTRACTION_MODE=azure and explicitly set ALLOW_BILLABLE_AZURE=yes only after confirming your quota/cost. Use /upload?kind=receipt for receipts (invoice default). This optional adapter uses the tutorial's Document Intelligence prebuilt invoice/receipt service and Azure OpenAI typed output; it has not been live-tested and has no credentials or provisioned resources here. The sample upload frontend uses the invoice default; Swagger exposes the kind parameter. No Azure calls are made by default.
+
+## v4 local enhancements
+Text labels cover common English, Dutch, German and French examples, and unambiguous comma decimals normalize before validation. Scanned PDFs use bounded page rendering and OCR (up to eight blank pages). OCR language support and precision depend on installed Tesseract data; manual verification remains required. The local typed model/Azure options remain optional.

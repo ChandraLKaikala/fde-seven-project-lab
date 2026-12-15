@@ -30,17 +30,20 @@ services:
   integration:
     build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: 03-enterprise-integration}}
     environment:
+      SCHEMA_MANAGED: "1"
       DATABASE_URL: "postgresql+psycopg://fde:${POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/fde"
       JWT_SECRET: "${JWT_SECRET:-local-only-change-this-secret-before-sharing}"
     depends_on: {postgres: {condition: service_healthy}}
+    command: ["sh","-c","alembic upgrade head && exec uvicorn main:app --host 0.0.0.0 --port 8000"]
   ollama:
     image: ollama/ollama:latest
     volumes: ["ollama-data:/root/.ollama"]
   rag:
-    build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: 04-enterprise-rag}}
+    build: {context: ., dockerfile: platform/runtime/rag.Dockerfile}
     command: ["uvicorn","service:app","--host","0.0.0.0","--port","8000"]
     environment:
       RAG_DB: /data/rag.db
+      RAG_CORPUS_DB: /data/corpus.db
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
@@ -72,7 +75,8 @@ services:
       retries: 20
   tasks:
     build: 07-production-deployment/server
-    environment: {MONGO_URI: mongodb://mongo:27017}
+    environment: {MONGO_URI: mongodb://mongo:27017, MEDIA_DIR: /media}
+    volumes: [media-data:/media]
     depends_on: {mongo: {condition: service_healthy}}
 volumes:
   discovery-data:
@@ -83,3 +87,4 @@ volumes:
   agents-data:
   eval-data:
   mongo-data:
+  media-data:

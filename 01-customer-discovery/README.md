@@ -45,3 +45,6 @@ Must: FR-1 through FR-5 and access controls. Should: duplicate detection and aud
 
 ## Risks and mitigations
 Misread amounts -> deterministic checks + human review. Sensitive documents -> synthetic data only. Hallucinated GL -> allowlist + unknown option. Cost -> local mode by default. Duplicate processing -> idempotency key and exception queue. Scope changes -> prioritized backlog and stakeholder signoff.
+
+## v4 risk register
+The workbench supports likelihood and impact (1–5), owner, mitigation and status. Export contains risk records alongside requirements, KPIs and stakeholder notes. Risk scores are prioritization aids, not measured probabilities.

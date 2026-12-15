@@ -5,6 +5,7 @@
  */
 import policies from '../../../04-enterprise-rag/policies.json';
 import {dataset,task,scorers} from '../../../06-ai-evaluations/changelog.mjs';
+import {repositoryEvidence} from '../../../06-ai-evaluations/github-changelog.mjs';
 
 const key='fde-workbench-v1';
 function db(){return JSON.parse(localStorage.getItem(key)||'{}')}
@@ -22,10 +23,11 @@ async function hash(text,salt){
 }
 function user(headers){const token=headers?.Authorization?.slice(7);let u=tokens.get(token);if(!u)err('Sign in first');return u}
 function role(headers){const token=headers?.Authorization?.slice(7);if(token==='local-finance-demo')return 'finance';if(token==='local-employee-demo')return 'employee';err('Invalid demo access token')}
-const docsFor=r=>policies.filter(p=>p.role==='all'||p.role===r);
+const docsFor=r=>[...policies,...(db().knowledgeDocs||[])].filter(p=>p.role==='all'||p.role===r);
 function extract(text){
  const fields={};for(const line of text.split('\n')){const i=line.indexOf(':');if(i!==-1)fields[line.slice(0,i).trim().toLowerCase()]=line.slice(i+1).trim()}
- return {type:/^\s*receipt\b/im.test(text)?'receipt':/^\s*invoice\b/im.test(text)?'invoice':'unknown',vendor:fields.vendor||fields.supplier||'',document_number:fields['invoice number']||fields['receipt number']||'',date:fields.date||'',currency:fields.currency||'',net:fields.net||'',vat:fields.vat||fields.tax||'',total:fields.total||'',description:fields.description||''}
+ const val=(...ks)=>ks.map(k=>fields[k]).find(Boolean)||'',decimal=v=>/^\d+,\d{2}$/.test(v)?v.replace(',','.'):v;
+ return {type:/^\s*(receipt|bon|quittung|reçu)\b/im.test(text)?'receipt':/^\s*(invoice|factuur|rechnung|facture)\b/im.test(text)?'invoice':'unknown',vendor:val('vendor','supplier','leverancier','lieferant','fournisseur'),document_number:val('invoice number','receipt number','factuurnummer','rechnungsnummer','bonnummer','numéro de facture','numéro de reçu'),date:val('date','datum'),currency:val('currency','valuta','währung','devise'),net:decimal(val('net','netto')),vat:decimal(val('vat','tax','btw','mwst','tva')),total:decimal(val('total','totaal','gesamt')),description:val('description','omschrijving','beschreibung')}
 }
 function checks(d,rows){
  let errors=[];for(const k of ['vendor','document_number','date','currency','net','vat','total'])if(!d[k])errors.push('Missing '+k);
@@ -36,22 +38,22 @@ function checks(d,rows){
  const cents=v=>/^\d+(\.\d{1,2})?$/.test(v||'')?Math.round(Number(v)*100):NaN;
  const [n,v,t]=[d.net,d.vat,d.total].map(cents);
  if(![n,v,t].every(Number.isSafeInteger))errors.push('Invalid decimal amounts');else if(n+v!==t)errors.push('Net + VAT does not equal total');
- const gl=[['cleaning','6100'],['repair','6200'],['office','6300'],['travel','6400']].find(([w])=>(d.description||'').toLowerCase().includes(w))?.[1]||null;
+ const gl=[['cleaning','6100'],['schoonmaak','6100'],['reinigung','6100'],['nettoyage','6100'],['repair','6200'],['reparatie','6200'],['reparatur','6200'],['réparation','6200'],['office','6300'],['kantoor','6300'],['büro','6300'],['bureau','6300'],['travel','6400'],['reis','6400'],['reise','6400'],['voyage','6400']].find(([w])=>(d.description||'').toLowerCase().includes(w))?.[1]||null;
  if(!gl)errors.push('No GL suggestion; manual review required');
  if(d.vendor&&d.document_number&&rows.some(x=>x.id!==d.id&&x.vendor===d.vendor&&x.document_number===d.document_number))errors.push('Possible duplicate');
  return {...d,errors,gl_account:gl}
 }
 async function readFile(file){
  if(!file||file.size>10*1024*1024)err('Upload a file under 10 MB');
- if(/\.txt$/i.test(file.name))return file.text();
+ if(/\.(txt|md)$/i.test(file.name))return file.text();
  if(/\.pdf$/i.test(file.name)){
   const pdfjs=await import('pdfjs-dist');
   const {default:worker}=await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc=worker;
   const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
   if(pdf.numPages>30)err('PDF page limit is 30');
-  let text=[];for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),content=await page.getTextContent();text.push(content.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join(''))}
-  await pdf.destroy();if(!text.join('').trim())err('Scanned PDF: convert to an image for OCR');return text.join('\n')
+  let text=[],ocr=null,scans=0;
+  try{for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),content=await page.getTextContent();let part=content.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('');if(!part.trim()){if(++scans>8)err('Scanned PDF OCR limit: eight pages');const view=page.getViewport({scale:1.6});if(view.width*view.height>5000000)err('PDF page dimensions too large');if(!ocr){const {createWorker}=await import('tesseract.js');ocr=await createWorker('eng')}const canvas=document.createElement('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;part=(await ocr.recognize(canvas)).data.text;canvas.width=canvas.height=0}text.push(part)}return text.join('\n')}finally{if(ocr)await ocr.terminate();await pdf.destroy()}
  }
  if(/\.(png|jpe?g)$/i.test(file.name)){
   const {createWorker}=await import('tesseract.js');
@@ -103,9 +105,9 @@ export async function browserApi(path,opts={}){
  const s=db(),list=n=>collection(s,n),insert=(n,v)=>{const row={id:id(),...v};list(n).push(row);save(s);return row};
  if(resource==='health')return {status:'ok',mode:'browser'};
  if(module==='discovery'){
-  if(resource==='workspace'||resource==='export')return {requirements:list('requirements'),interviews:list('interviews'),kpis:list('kpis')};
-  if(resource==='requirements'&&method==='PUT'){const x=item(list(resource),pk);Object.assign(x,b,{id:pk});save(s);return x}
-  if(['requirements','interviews','kpis'].includes(resource)&&method==='POST')return insert(resource,{...b,...(resource==='interviews'?{date:date()}:{})})
+  if(resource==='workspace'||resource==='export')return {requirements:list('requirements'),interviews:list('interviews'),kpis:list('kpis'),risks:list('risks')};
+  if(['requirements','risks'].includes(resource)&&method==='PUT'){const x=item(list(resource),pk);Object.assign(x,b,{id:pk});save(s);return x}
+  if(['requirements','interviews','kpis','risks'].includes(resource)&&method==='POST')return insert(resource,{...b,...(resource==='interviews'?{date:date()}:{})})
  }
  if(module==='review'){
   const rows=list('reviews'),hist=list('history');
@@ -143,7 +145,7 @@ export async function browserApi(path,opts={}){
   }
   const me=user(h);if(resource==='me')return me;
   const view=p=>({id:p.id,title:p.title,content:p.content,owner_id:p.owner_id,votes:p.voters.length});
-  if(resource==='posts'&&!pk&&method==='GET')return posts.map(view);
+  if(resource==='posts'&&!pk&&method==='GET')return posts.filter(p=>p.title.toLowerCase().includes((u.searchParams.get('search')||'').toLowerCase())).slice(Number(u.searchParams.get('offset')||0),Number(u.searchParams.get('offset')||0)+Math.min(100,Number(u.searchParams.get('limit')||100))).map(view);
   if(resource==='posts'&&!pk&&method==='POST')return view(insert('posts',{...b,owner_id:me.id,voters:[]}));
   const post=item(posts,pk);
   if(action==='vote'){
@@ -154,17 +156,65 @@ export async function browserApi(path,opts={}){
   if(method==='PUT'){Object.assign(post,{title:b.title,content:b.content});save(s);return view(post)}
  }
  if(module==='rag'){
-  const r=role(h);if(resource==='documents')return docsFor(r);
+  const r=role(h);
+  if((resource==='documents'||resource==='upload')&&method==='POST'){
+   if(r!=='finance')err('Finance workspace required for ingestion');
+   let payload=b;
+   if(resource==='upload'){const f=b.get('file');payload={title:b.get('title'),role:b.get('role'),links:String(b.get('links')||'').split(',').map(x=>x.trim()).filter(Boolean),text:await readFile(f),kind:/\.pdf$/i.test(f.name)?'pdf':/\.(png|jpe?g)$/i.test(f.name)?'image':'text'}}
+   const {title,text,role:visibility,links=[],kind='text'}=payload;
+   if(!requireText(title,3)||!requireText(text,10)||text.length>60000||title.length>120||!['all','finance'].includes(visibility)||links.length>8)err('Invalid document details');
+   const allowed=new Set(docsFor('finance').filter(d=>visibility==='finance'||d.role==='all').map(d=>d.id));
+   if(links.some(x=>!allowed.has(x)))err('Link targets must be existing authorized documents');
+   if(list('knowledgeDocs').length>=50)err('Workspace limit: 50 added documents');
+   return insert('knowledgeDocs',{id:'doc-'+id().slice(0,16),title,text,role:visibility,links,kind});
+  }
+  if(resource==='documents')return docsFor(r);
   if(resource==='traces')return list('traces').filter(x=>x.role===r).reverse();
   if(resource==='ask'){
    if(!requireText(b.question,2)||b.question.length>2000)err('Question must have 2–2000 characters');
-   const start=performance.now(),retrieved=await retrieve(b.question,r,b.mode==='semantic'?'semantic':'keyword'),sources=retrieved.sources,quoted=quoteAnswer(b.question,sources);
+   const start=performance.now();let question=b.question,retrieved=await retrieve(question,r,b.mode==='semantic'?'semantic':'keyword'),sources=retrieved.sources,quoted=quoteAnswer(question,sources);let graph=[],steps=[];
+   if(b.mode==='corrective'){
+    steps=['Retrieve authorized evidence','Grade lexical relevance'];
+    if(quoted.label==='no matching evidence'){
+     const aliases={reimburse:'expense receipt',reimbursement:'expense receipt',vacation:'annual leave',phishing:'suspicious email',bookkeeping:'GL account',bill:'invoice'};
+     question+=' '+[...terms(question)].filter(x=>aliases[x]).map(x=>aliases[x]).join(' ');
+     retrieved=await retrieve(question,r,'keyword');sources=retrieved.sources;quoted=quoteAnswer(question,sources);
+     steps.push('Expand query with known synonyms','Retrieve again');
+    }
+    steps.push('Return cited evidence or abstain');
+   }
+   if(b.mode==='graph'){
+    const docs=docsFor(r),map=new Map(docs.map(d=>[d.id,d])),adj=new Map(docs.map(d=>[d.id,new Set()]));
+    for(const d of docs)for(const link of d.links||[])if(map.has(link)){adj.get(d.id).add(link);adj.get(link).add(d.id)}
+    let front=sources.map(d=>d.id),seen=new Set(front);
+    for(let hop=1;hop<=2;hop++){const next=[];for(const from of front)for(const to of adj.get(from)||[])if(!seen.has(to)&&graph.length<8){seen.add(to);next.push(to);graph.push({from,to,hop});sources.push(map.get(to))}front=next}
+    steps=['Retrieve matching evidence','Expand authorized links','Return cited evidence and linked context'];
+   }
    const elapsed=Math.round(performance.now()-start),trace=insert('traces',{role:r,latency_ms:elapsed,sources:JSON.stringify(sources.map(d=>d.id)),status:'ok'});
-   return {answer:quoted.answer,answer_mode:quoted.label||retrieved.label,notice:retrieved.notice,sources:sources.map(d=>({...d,excerpt:d.text})),latency_ms:elapsed,role:r,trace_id:trace.id}
+   return {answer:quoted.answer,answer_mode:quoted.label||retrieved.label,notice:retrieved.notice,sources:sources.map(d=>({...d,excerpt:d.text.slice(0,800)})),latency_ms:elapsed,role:r,trace_id:trace.id,graph,steps}
   }
  }
  if(module==='agents'){
   if(h['X-Workspace-Key']!=='local-agent-demo')err('Invalid demo workspace key');
+  if(resource==='chat'){
+   if(method==='GET')return item(list('chatThreads'),pk);
+   if(!requireText(b.message,1)||b.message.length>2000)err('Enter a message');
+   const row=b.thread_id?item(list('chatThreads'),b.thread_id):{id:id(),messages:[],active_tool:null};
+   if(row.messages.length>=40)err('Start a new chat after 20 turns');
+   const m=b.message.trim().match(/^(?:calculate\s+)?(-?\d{1,12}(?:\.\d{1,8})?)\s*([+*/-])\s*(-?\d{1,12}(?:\.\d{1,8})?)$/i);
+   let response,tool;
+   if(m){let a=Number(m[1]),v=Number(m[3]);const result=m[2]==='+'?a+v:m[2]==='-'?a-v:m[2]==='*'?a*v:v===0?NaN:a/v;response=Number.isFinite(result)?m[1]+' '+m[2]+' '+m[3]+' = '+Number(result.toPrecision(12)):'Arithmetic error: division by zero';tool='calculator'}
+   else if(b.use_model){response=await generate('Answer the last user message concisely. Conversation: '+JSON.stringify([...row.messages.slice(-8),{role:'user',content:b.message}]));tool='on-device model'}
+   else{response=row.messages.filter(x=>x.role==='user').length?'Previous user message: '+row.messages.filter(x=>x.role==='user').at(-1).content+'\nEnable local model to generate an AI answer.':'Try calculate 25 * 4, or enable the on-device model.';tool='browser memory demo (no LLM)'}
+   row.messages.push({role:'user',content:b.message},{role:'assistant',content:response});row.active_tool=tool;row.thread_id=row.id;row.execution='Browser-local chat';if(!b.thread_id)list('chatThreads').push(row);save(s);return row;
+  }
+  if(resource==='writer'&&method==='POST'){
+   if(!requireText(b.topic,3)||!requireText(b.notes,10)||b.notes.length>4000)err('Topic and source notes required');
+   const outline='Introduction: '+b.topic+'\nKey facts from your notes\nConclusion and next steps';
+   const draft=b.topic+'\n\n'+b.notes.trim();
+   const final=b.use_model?await generate('Write a concise article titled '+b.topic+' using only source notes: '+b.notes):draft;
+   return {outline,draft,critique:'Human review needed: verify every claim against the notes.',final,stages:['outline','draft','review','revise'],execution:b.use_model?'On-device model draft':'Browser template (no LLM)',notice:'Review the draft before publication.'};
+  }
   if(resource==='threads'&&method==='POST'&&!pk){
    const req=b.request.toLowerCase(),destination=Object.keys(cities).find(x=>req.includes(x)),days=Math.min(7,Math.max(1,Number(req.match(/(\d+)\s*days?/i)?.[1]||1)));
    const c=cities[destination],itinerary=c?{destination,days:Array.from({length:days},(_,i)=>({day:i+1,activity:c.activities[i%c.activities.length]})),estimated_local_demo_eur:days*c.daily,note:'Local sample catalog. No bookings made.'}:{error:'Supported cities: Amsterdam, Lisbon, Berlin.'};
@@ -179,16 +229,23 @@ export async function browserApi(path,opts={}){
   if(resource==='feedback'&&method==='GET')return [...list('feedback')].reverse();
   if(resource==='feedback'&&method==='POST'){const run=item(list('runs'),b.run_id);if(!run.results.some(c=>c.case_id===b.case_id)||!requireText(b.reason))err('Review a valid case with reason');return insert('feedback',{...b,timestamp:date()})}
   if(resource==='run'){
-   const results=[];
-   for(const [i,c] of dataset.entries()){
+   const results=[],variant=b.variant||'structured';
+   const evidence=b.repository?await repositoryEvidence(b.repository):null;
+   const cases=evidence?[{input:evidence.input,expected:evidence.expected}]:dataset;
+   for(const [i,c] of cases.entries()){
     const start=performance.now();
-    let output=b.mode==='llm'?await generate('Rewrite each commit as a bullet - summary [id]. Do not add facts. Return no bullets for an empty list. Commits: '+JSON.stringify(c.input)):task(c.input);
+    let output=b.mode==='llm'?await generate((variant==='compact'?'Return exactly one bullet per commit: - summary [id]. ':'Copy IDs and summary words exactly after removing conventional prefixes. Use - summary [id]. ')+'Do not add facts. Return no bullets for an empty list. Commits: '+JSON.stringify(c.input)):task(c.input);
     if(b.mode==='regression'&&i===0)output='- Fabricated change [unknown]';
     results.push({case_id:i+1,input:c.input,expected:c.expected,output,latency_ms:Math.round(performance.now()-start),scores:scorers({...c,output})})
    }
    const averages=Object.fromEntries(['accuracy','completeness','formatting'].map(k=>[k,results.reduce((a,r)=>a+r.scores[k],0)/results.length]));
-   return insert('runs',{mode:b.mode,timestamp:date(),results,averages,passed:Object.values(averages).every(x=>x===1)})
+   return insert('runs',{mode:b.mode,variant,source:evidence?{repo:evidence.repo,description:evidence.source,notice:evidence.notice,total:evidence.total}:null,timestamp:date(),results,averages,passed:Object.values(averages).every(x=>x===1)})
   }
+ }
+ if(module==='deployment'&&resource==='api'&&pk==='media'){
+  const {mediaList,mediaAdd}=await import('./media-store.js');
+  if(method==='GET')return mediaList();
+  if(method==='POST')return mediaAdd(String(b.get('title')||''),b.get('file'));
  }
  if(module==='deployment'&&resource==='api'&&pk==='tasks'){
   if(method==='GET')return list('tasks');

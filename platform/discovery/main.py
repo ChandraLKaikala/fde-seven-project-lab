@@ -15,6 +15,7 @@ def db():
         con.execute("CREATE TABLE IF NOT EXISTS requirements(id INTEGER PRIMARY KEY, title TEXT, stakeholder TEXT, acceptance TEXT, priority TEXT, status TEXT)")
         con.execute("CREATE TABLE IF NOT EXISTS interviews(id INTEGER PRIMARY KEY, stakeholder TEXT, question TEXT, finding TEXT, date TEXT)")
         con.execute("CREATE TABLE IF NOT EXISTS kpis(id INTEGER PRIMARY KEY, name TEXT, baseline REAL, target REAL, actual REAL, unit TEXT)")
+        con.execute("CREATE TABLE IF NOT EXISTS risks(id INTEGER PRIMARY KEY, title TEXT, owner TEXT, likelihood INTEGER, impact INTEGER, mitigation TEXT, status TEXT)")
         yield con;con.commit()
     except Exception: con.rollback();raise
     finally:con.close()
@@ -28,6 +29,13 @@ class Interview(BaseModel):
     stakeholder:str=Field(min_length=2,max_length=100)
     question:str=Field(min_length=3,max_length=1000)
     finding:str=Field(min_length=3,max_length=2000)
+class Risk(BaseModel):
+    title:str=Field(min_length=3,max_length=200)
+    owner:str=Field(min_length=2,max_length=100)
+    likelihood:int=Field(ge=1,le=5)
+    impact:int=Field(ge=1,le=5)
+    mitigation:str=Field(min_length=3,max_length=1000)
+    status:Literal["open","mitigated"]="open"
 class KPI(BaseModel):
     name:str=Field(min_length=3,max_length=100)
     baseline:float
@@ -39,7 +47,7 @@ def records(table):
 @app.get("/health")
 def health():return {"status":"ok"}
 @app.get("/workspace")
-def workspace():return {"requirements":records("requirements"),"interviews":records("interviews"),"kpis":records("kpis")}
+def workspace():return {"requirements":records("requirements"),"interviews":records("interviews"),"kpis":records("kpis"),"risks":records("risks")}
 @app.post("/requirements",status_code=201)
 def requirement(v:Req):
     with db() as c:
@@ -64,3 +72,15 @@ def kpi(v:KPI):
 def export():
     w=workspace()
     return {"project":"Northstar Finance Review","scope":"Document review, exceptions, human approval","data_kind":"Fictional learning workspace; user-entered notes not independently verified",**w}
+
+@app.post("/risks",status_code=201)
+def risk(v:Risk):
+    with db() as c:
+        pk=c.execute("INSERT INTO risks(title,owner,likelihood,impact,mitigation,status) VALUES(?,?,?,?,?,?)",(v.title,v.owner,v.likelihood,v.impact,v.mitigation,v.status)).lastrowid
+    return {"id":pk,**v.model_dump()}
+@app.put("/risks/{pk}")
+def risk_update(pk:int,v:Risk):
+    with db() as c:
+        n=c.execute("UPDATE risks SET title=?,owner=?,likelihood=?,impact=?,mitigation=?,status=? WHERE id=?",(v.title,v.owner,v.likelihood,v.impact,v.mitigation,v.status,pk)).rowcount
+        if n!=1:raise HTTPException(404,"Risk not found")
+    return {"id":pk,**v.model_dump()}

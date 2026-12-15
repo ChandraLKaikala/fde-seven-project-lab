@@ -36,7 +36,12 @@ jobs:
           docker compose exec -T ollama ollama pull "$OLLAMA_MODEL"
           docker compose exec -T ollama ollama pull nomic-embed-text
       - run: RUN_REAL_MODEL=1 python platform/runtime/smoke.py
+      - name: Verify optional local pgvector backend
+        run: |
+          docker compose -f compose.yaml -f compose.pgvector.yaml up -d vector-db rag
+          docker compose restart portal
+          python platform/runtime/pgvector_smoke.py
       - if: failure()
-        run: docker compose logs --tail=100
+        run: docker compose -f compose.yaml -f compose.pgvector.yaml logs --tail=100
       - if: always()
-        run: docker compose down -v
+        run: docker compose -f compose.yaml -f compose.pgvector.yaml down -v
