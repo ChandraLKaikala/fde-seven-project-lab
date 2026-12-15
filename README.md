@@ -1,0 +1,25 @@
+# FDE Seven Project Lab
+
+A tutorial-aligned, independently written portfolio of seven Forward Deployed Engineering projects. All sample customers, invoices and business data are fictional. This is a learning implementation, not a production-certified system or the instructors' original code.
+
+| # | Project | Reference and implementation |
+|---|---|---|
+| 1 | [Customer Discovery](01-customer-discovery/) | [Business Analyst Training](https://www.youtube.com/watch?v=8y_nrf2g76c) — scope, interviews, process, backlog and acceptance criteria |
+| 2 | [Document Review](02-document-review/) | [Dave Ebbelaar](https://www.youtube.com/watch?v=YYeZh6Hac9E) — FastAPI, React, SQLite, invoice/receipt extraction and finance decision workflow |
+| 3 | [Enterprise Integration](03-enterprise-integration/) | [Sanjeev Thiyagarajan / freeCodeCamp](https://www.youtube.com/watch?v=0sOvCWFmrtA) — FastAPI CRUD, SQLAlchemy, PostgreSQL, OAuth2/JWT, votes and tests |
+| 4 | [Enterprise RAG](04-enterprise-rag/) | [Paulo Dichone / freeCodeCamp](https://www.youtube.com/watch?v=mHxLXzYjQRE) — LangChain, Chroma, hybrid retrieval, role filtering and tracing |
+| 5 | [Agentic Workflows](05-agentic-workflows/) | [Boktiar Ahmed Bappy / freeCodeCamp](https://www.youtube.com/watch?v=Zy7EXDONlTY) — LangGraph stateful assistant, tool routing, checkpointing, approval, and TripMate planner |
+| 6 | [AI Evaluations](06-ai-evaluations/) | [Braintrust workshop](https://www.youtube.com/watch?v=9iN-cPnp7xg) — changelog generation, dataset, scorers, experiments and human feedback |
+| 7 | [Production Deployment](07-production-deployment/) | [freeCodeCamp Docker & CI/CD](https://www.youtube.com/watch?v=lEcULR30-GM) — React, Go, MongoDB, Docker Compose and GitHub Actions |
+
+## Getting started (no API bill)
+
+1. Clone this repository; use Python 3.12, Node.js 22, Go 1.23 and Docker/Compose as each project requires.
+2. Each module has its own README and dependencies. Start with `01-customer-discovery`, then work down the table. Use `python -m venv .venv` for Python modules and activate it before installing requirements.
+3. Local Ollama is optional for the baseline and required for generative workflows. Install it from https://ollama.com and run `ollama pull qwen2.5:3b` plus `ollama pull nomic-embed-text` for RAG. Performance depends on hardware.
+4. Do not set a paid provider key by default. The tutorial's Azure, cloud deployment and SaaS telemetry are optional integrations, not provisioned services. See [source and cost matrix](docs/tutorial-alignment.md).
+5. Run baseline tests from repository root: `python -m unittest discover -s tests -v` (requires the document-review requirements). The optional framework projects have additional setup and CI checks.
+
+**Deployment:** GitHub Pages serves only the static portfolio demonstration; it cannot host a Python/Go API, MongoDB or a local LLM. Use the Compose setup on your own computer for the full-stack services. No paid cloud resources are assumed.
+
+Never use real supplier documents, employee identifiers, payment details, or credentials with this demo. For real deployment add external authentication, TLS, rate limiting, backups, retention, load tests and security review.
