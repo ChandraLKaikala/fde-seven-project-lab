@@ -1,0 +1,8 @@
+[
+ {"id":"expense-01","title":"Expense submissions","role":"all","text":"Employees must submit receipts within 30 days. Expense receipts must show supplier, date, currency and total."},
+ {"id":"leave-01","title":"Leave policy","role":"all","text":"Employees receive 25 days of annual leave per calendar year in this fictional company. Requests go to their manager."},
+ {"id":"security-01","title":"Security incident","role":"all","text":"Report suspicious email to the security helpdesk immediately. Never forward passwords."},
+ {"id":"finance-01","title":"Finance invoice policy","role":"finance","text":"Vendor invoices require a document number, date, EUR currency, net amount, VAT and total. A finance reviewer approves or rejects each invoice."},
+ {"id":"finance-02","title":"GL account chart","role":"finance","text":"Cleaning uses 6100; repairs use 6200; office supplies use 6300; travel uses 6400."},
+ {"id":"finance-03","title":"Duplicate invoices","role":"finance","text":"Invoices with the same vendor and invoice number must be flagged for duplicate review."}
+]

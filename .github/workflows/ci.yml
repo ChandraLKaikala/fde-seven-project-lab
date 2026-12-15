@@ -1,0 +1,39 @@
+name: Portfolio CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r 02-document-review/backend/requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: pip install -r 03-enterprise-integration/requirements.txt
+      - run: cd 03-enterprise-integration && python -m unittest -v test_api
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cd 06-ai-evaluations && node run.mjs
+      - run: cd 02-document-review/frontend && npm install && npm run build
+  fullstack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f 07-production-deployment/compose.yaml up --build -d
+      - run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8085/api/tasks; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8085/api/tasks
+          curl -fsS -X POST http://localhost:8085/api/tasks -H 'Content-Type: application/json' -d '{"title":"CI smoke task"}'
+          curl -fsS http://localhost:8085/api/tasks | grep 'CI smoke task'
+      - if: always()
+        run: docker compose -f 07-production-deployment/compose.yaml down

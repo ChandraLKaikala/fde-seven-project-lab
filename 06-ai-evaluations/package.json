@@ -1,0 +1,1 @@
+{"name":"fde-changelog-evals","private":true,"type":"module","scripts":{"eval":"node run.mjs","braintrust":"node braintrust.eval.mjs"},"optionalDependencies":{"braintrust":"^0.5.0"}}

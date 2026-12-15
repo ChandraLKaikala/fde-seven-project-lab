@@ -1,0 +1,9 @@
+INVOICE
+Vendor: Tulip Office Supplies
+Invoice number: INV-2026-017
+Date: 2026-12-01
+Currency: EUR
+Net: 100.00
+VAT: 21.00
+Total: 121.00
+Description: Office stationery

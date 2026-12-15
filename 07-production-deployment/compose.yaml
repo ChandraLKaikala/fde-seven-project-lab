@@ -1,0 +1,22 @@
+services:
+  mongo:
+    image: mongo:7
+    volumes: ["mongodb:/data/db"]
+    healthcheck:
+      test: ["CMD","mongosh","--quiet","--eval","db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  server:
+    build: ./server
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+    depends_on:
+      mongo:
+        condition: service_healthy
+  client:
+    build: ./client
+    ports: ["127.0.0.1:8085:8080"]
+    depends_on: [server]
+volumes:
+  mongodb:

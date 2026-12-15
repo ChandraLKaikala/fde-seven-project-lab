@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite*
+node_modules/
+dist/
+.chroma/
+*.log
+**/eval-report.json
+**/trace.jsonl
+**/feedback.jsonl
