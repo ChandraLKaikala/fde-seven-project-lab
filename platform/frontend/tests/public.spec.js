@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {readFileSync} from 'node:fs';
 test('public workbench operates actual browser-local workflows',async({page})=>{
  await page.goto('http://127.0.0.1:4173/');
  await expect(page.getByText('Browser mode ready')).toBeVisible();
@@ -135,4 +136,14 @@ test('extended tutorial workflows execute locally',async({page})=>{
  await expect(page.getByText('reference · compact',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'07 Deployment'}).click();
  await expect(page.getByRole('heading',{name:'Local media library'})).toBeVisible();
+ const video=Buffer.from(readFileSync(new URL('../../../tests/fixtures/generated-preview.webm.b64',import.meta.url),'utf-8'),'base64');
+ await page.getByLabel('Video title').fill('Generated test pattern');
+ await page.getByLabel('Choose video').setInputFiles({name:'pattern.webm',mimeType:'video/webm',buffer:video});
+ await page.getByRole('button',{name:'Add video'}).click();
+ await page.getByRole('button',{name:/Generated test pattern/}).click();
+ await expect(page.locator('video')).toBeVisible();
+ await expect.poll(()=>page.locator('video').evaluate(v=>v.readyState),{timeout:10000}).toBeGreaterThanOrEqual(1);
+ await page.reload();
+ await page.getByRole('button',{name:/Generated test pattern/}).click();
+ await expect.poll(()=>page.locator('video').evaluate(v=>v.readyState),{timeout:10000}).toBeGreaterThanOrEqual(1);
 });

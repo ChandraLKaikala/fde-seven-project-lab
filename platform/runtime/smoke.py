@@ -81,11 +81,12 @@ if os.getenv("RUN_REAL_MODEL")=="1":
     assert writing["stages"]==["outline","draft","review","revise"] and writing["final"]
     print("Real LangGraph model writer completed",flush=True)
 print("Extended risk, graph retrieval, corrective retrieval, and chat workflows passed",flush=True)
-# Verify actual Go media storage and byte-range handling with a tiny format-header fixture.
-# This fixture is not a playable clip, and the assertion is strictly a transport test.
+# Verify Go byte-range streaming with an original FFmpeg-generated WebM clip.
+import base64
+from pathlib import Path
 boundary="fde-test-boundary"
-video=b"\x00\x00\x00\x18ftypisom"+b"\x00"*64
-body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nCI media fixture\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.mp4\"\r\nContent-Type: video/mp4\r\n\r\n").encode()+video+f"\r\n--{boundary}--\r\n".encode()
+video=base64.b64decode((Path(__file__).resolve().parents[2]/"tests/fixtures/generated-preview.webm.b64").read_text())
+body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nCI media fixture\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.webm\"\r\nContent-Type: video/webm\r\n\r\n").encode()+video+f"\r\n--{boundary}--\r\n".encode()
 req=urllib.request.Request(BASE+"deployment/api/media",data=body,headers={"Content-Type":"multipart/form-data; boundary="+boundary},method="POST")
 with urllib.request.urlopen(req,timeout=30) as response:media=json.loads(response.read())
 assert any(x["id"]==media["id"] for x in call("deployment/api/media"))

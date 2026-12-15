@@ -18,7 +18,7 @@ main{max-width:1680px;width:100%;padding:0 34px;min-width:0;margin:0 auto}.topba
 .subnav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;padding:6px;border:1px solid var(--line);border-radius:12px}
 .subnav button{flex:1;min-width:135px}
 .chat-message{padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin:8px 0;overflow-wrap:anywhere}
-.chat-message.user{margin-left:12%;background:var(--soft)}
+.chat-message.user{margin-left:12%;background:var(--brand-soft)}
 .chat-message.assistant{margin-right:12%}
 .chat-message p,.answer p,details p{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:0}
 .inline-check{display:flex;gap:8px;align-items:center}.inline-check input[type=checkbox]{width:auto}

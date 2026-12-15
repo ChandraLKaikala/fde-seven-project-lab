@@ -8,7 +8,9 @@ export function parseRepository(value){
  }
  const m=slug.match(/^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9_.-]{1,100})$/);
  if(!m||m[2]==='.'||m[2]==='..')throw Error('Enter a public GitHub repository URL or owner/repository');
- return m[1]+'/'+m[2].replace(/\.git$/,'');
+ const name=m[2].replace(/\.git$/,'');
+ if(!name||name==='.'||name==='..')throw Error('Enter a public GitHub repository URL or owner/repository');
+ return m[1]+'/'+name;
 }
 export async function repositoryEvidence(value,{fetcher=fetch,maxCommits=12}={}){
  const repo=parseRepository(value),base='https://api.github.com/repos/'+repo;

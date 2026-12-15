@@ -3,7 +3,7 @@ Reference: [Dave Ebbelaar](https://youtu.be/YYeZh6Hac9E), [course handbook](http
 
 Run backend from backend/: `pip install -r requirements.txt`, then `uvicorn main:app --reload`.
 Run frontend from frontend/: `npm install && npm run dev`. Open http://localhost:5173.
-API docs: http://localhost:8000/docs. Use sample-invoice.txt or paste the prefilled sample. Upload works with text PDFs; images need the free Tesseract executable installed separately. Text parser supports explicit label-based sample documents, not arbitrary invoice layouts.
+API docs: http://localhost:8000/docs. Use sample-invoice.txt or paste the prefilled sample. Upload works with text PDFs and bounded scanned PDF/image OCR; install Tesseract separately when running outside Docker. Text parser supports explicit label-based sample documents, not arbitrary invoice layouts.
 
 The optional ollama_extract.py provides typed local LLM extraction; set EXTRACTION_MODE=ollama before launching the backend to enable it (Ollama must be running with the model pulled). It is not enabled by default. Azure Document Intelligence, Azure OpenAI and Azure Container Apps are deliberately not provisioned. Human review stays mandatory, and correction requests are recorded locally rather than sent. There is no public-facing authentication on this local prototype; do not expose the API to the internet.
 

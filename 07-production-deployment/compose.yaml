@@ -11,6 +11,8 @@ services:
     build: ./server
     environment:
       MONGO_URI: mongodb://mongo:27017
+      MEDIA_DIR: /media
+    volumes: [media-data:/media]
     depends_on:
       mongo:
         condition: service_healthy
