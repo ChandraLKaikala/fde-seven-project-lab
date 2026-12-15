@@ -32,7 +32,7 @@ test('public workbench operates actual browser-local workflows',async({page})=>{
  await page.getByRole('button',{name:'Ask knowledge assistant'}).click();
  await expect(page.locator('.answer')).toContainText('30 days');
  await expect(page.locator('.answer')).toContainText('keyword evidence');
- await page.getByLabel('Question',{exact:true}).fill('volcanoes on Mars');
+ await page.locator('#knowledge-question').fill('volcanoes on Mars');
  await page.getByRole('button',{name:'Ask knowledge assistant'}).click();
  await expect(page.locator('.answer')).toContainText('No matching evidence');
  await page.getByRole('button',{name:'05 Agents'}).click();
@@ -62,6 +62,7 @@ test('dashboard, project search, theme and mobile navigation',async({page},testI
  await page.screenshot({path:testInfo.outputPath('overview-light.png'),fullPage:true});
  await page.getByRole('button',{name:'Switch to dark theme'}).click();
  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ await expect.poll(()=>page.evaluate(()=>localStorage.getItem('fde-theme')||sessionStorage.getItem('fde-theme'))).toBe('dark');
  await page.screenshot({path:testInfo.outputPath('overview-dark.png'),fullPage:true});
  await page.keyboard.press('Control+k');
  await expect(page.getByRole('dialog')).toBeVisible();
