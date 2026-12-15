@@ -3,9 +3,13 @@ const url=process.env.FDE_TEST_URL||'http://127.0.0.1:4173/';
 test('connected delivery case creates and verifies seven-project evidence',async({page},testInfo)=>{
  await page.goto(url);
  await expect(page.getByText('7 / 7 modules reachable')).toBeVisible({timeout:30000});
+ const requirementMetric=page.getByRole('button',{name:/Requirements \d+ Open module/});
+ await expect(requirementMetric).toBeVisible();
+ const baseline=Number((await requirementMetric.innerText()).match(/\d+/)[0]);
  await page.getByRole('button',{name:'Start delivery case'}).click();
  await page.getByRole('button',{name:'Run next stage'}).click();
  await expect(page.getByText('1/8 passed',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:new RegExp('Requirements '+(baseline+1)+' Open module')})).toBeVisible();
  await page.getByRole('button',{name:'Run next stage'}).click();
  await expect(page.getByText('2/8 passed',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve synthetic invoice'})).toBeVisible();

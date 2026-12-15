@@ -71,12 +71,12 @@ export async function runDeliveryStep(api,c,keys){
  }
  throw new Error('Case complete')
 }
-export default function DeliveryCase({api,publicMode,go}){
+export default function DeliveryCase({api,publicMode,onProgress}){
  const [c,C]=useState(read),[busy,B]=useState(false),[error,E]=useState(''),[finance,F]=useState('local-finance-demo'),[agent,A]=useState('local-agent-demo'),[selected,S]=useState(null);
  const n=c.records.length,complete=n===STEPS.length;
  function update(v){C(v);persist(v)}
  function start(){E('');S(null);update({...initial(),id:'FDE-'+crypto.randomUUID().slice(0,8).toUpperCase(),createdAt:new Date().toISOString()})}
- async function next(){B(true);E('');const started=performance.now();try{const result=await runDeliveryStep(api,c,{finance,agent});const item={step:n+1,module:STEPS[n].module,timestamp:new Date().toISOString(),latency_ms:Math.round(performance.now()-started),...result};const updated={...c,records:[...c.records,item]};update(updated);S(n)}catch(e){E(e.message+'. A request may have saved a record before failing; inspect the relevant module before retrying.')}finally{B(false)}}
+ async function next(){B(true);E('');const started=performance.now();try{const result=await runDeliveryStep(api,c,{finance,agent});const item={step:n+1,module:STEPS[n].module,timestamp:new Date().toISOString(),latency_ms:Math.round(performance.now()-started),...result};const updated={...c,records:[...c.records,item]};update(updated);S(n);onProgress?.()}catch(e){E(e.message+'. A request may have saved a record before failing; inspect the relevant module before retrying.')}finally{B(false)}}
  const review=c.records[1]?.evidence,active=c.records[selected??n-1];
  return <section className="delivery-panel" id="delivery-case">
  <div className="delivery-header"><div><div className="case-caption">Guided delivery</div><h2>From business requirement to release</h2><p>Run a connected synthetic invoice scenario. Every successful stage creates or reads actual records through the selected runtime.</p></div><div className="case-runtime">{publicMode?'Browser storage':'Live service gateway'}</div></div>
