@@ -2,7 +2,7 @@
 
 ## Workbench v3.0
 
-- Redesigned project overview with real local activity counts, service health, responsive navigation, dark mode, and keyboard project search (Ctrl/Cmd+K).
+- Redesigned project overview with real local activity counts, service health, responsive navigation, dark mode, and keyboard project search (Ctrl/Cmd+K). Theme changes are stored locally and encoded in the URL; environments that clear local storage or rewrite navigation URLs may require selecting the theme again.
 - Instant policy evidence without downloading a model; opt-in semantic retrieval with per-role vector-index caching and explicit cited excerpt fallback.
 - More robust evaluation metrics distinguish factual precision, coverage and formatting; structured Ollama output is scored without substituting reference answers.
 - Searchable invoice queue and task board, score bars, better status feedback and browser tests covering desktop/mobile navigation and persisted themes. Public deployment is gated on browser tests.

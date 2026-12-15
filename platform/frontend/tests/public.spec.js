@@ -71,10 +71,11 @@ test('dashboard, project search, theme and mobile navigation',async({page},testI
  await page.getByLabel('Search project modules').press('Enter');
  await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
  await expect(page).toHaveURL(/#deployment$/);
- await page.reload();
- await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
  await page.getByRole('button',{name:'Switch to light theme'}).click();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+ await page.reload();
+ await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
  await page.setViewportSize({width:390,height:844});
  await page.getByRole('button',{name:'Toggle navigation'}).click();
  await page.getByRole('button',{name:'Overview',exact:true}).click();
