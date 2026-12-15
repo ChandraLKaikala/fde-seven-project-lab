@@ -72,6 +72,9 @@ test('dashboard, project search, theme and mobile navigation',async({page},testI
  await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
  await expect(page).toHaveURL(/#deployment$/);
  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ await page.reload();
+ await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
  await page.getByRole('button',{name:'Switch to light theme'}).click();
  await expect(page.locator('html')).toHaveAttribute('data-theme','light');
  await page.reload();
