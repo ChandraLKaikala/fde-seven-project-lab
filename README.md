@@ -1,5 +1,12 @@
 # FDE Seven Project Lab
 
+## Workbench v3.0
+
+- Redesigned project overview with real local activity counts, service health, responsive navigation, dark mode, and keyboard project search (Ctrl/Cmd+K).
+- Instant policy evidence without downloading a model; opt-in semantic retrieval with per-role vector-index caching and explicit cited excerpt fallback.
+- More robust evaluation metrics distinguish factual precision, coverage and formatting; structured Ollama output is scored without substituting reference answers.
+- Searchable invoice queue and task board, score bars, better status feedback and browser tests covering desktop/mobile navigation and persisted themes. Public deployment is gated on browser tests.
+
 ## Run the actual seven-project workbench
 
 **[Open the public browser workbench](https://chandralkaikala.github.io/fde-seven-project-lab/)** or run all seven actual services using [the full-stack Docker workbench](platform/README.md). Browser mode performs real local operations and optional on-device ML, whereas Docker mode uses the full tutorial stack.

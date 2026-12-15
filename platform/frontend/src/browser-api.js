@@ -75,9 +75,27 @@ async function generate(prompt){
  if(Array.isArray(value))return String(value.at(-1)?.content||'').trim();
  err('Local model did not return text')
 }
-async function retrieve(q,r){
- const docs=docsFor(r),qv=await embed(q),vectors=[qv];for(const d of docs)vectors.push(await embed(d.text));
- return docs.map((d,i)=>({...d,score:qv.reduce((sum,v,k)=>sum+v*vectors[i+1][k],0)})).sort((a,b)=>b.score-a.score).slice(0,3)
+const stop=new Set('a an the is are was were to do does i my you our we what when where how which within in on of for and or it must can should be about me please with tell policy policies'.split(' '));
+function terms(text){return new Set((text.toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>!stop.has(w)).map(w=>w.length>4&&w.endsWith('s')?w.slice(0,-1):w))}
+const overlap=(a,b)=>[...a].filter(w=>b.has(w)).length;
+const embeddings=new Map();
+function policyEmbedding(d){const k=d.id+'|'+d.text;if(!embeddings.has(k))embeddings.set(k,embed(d.text).catch(e=>{embeddings.delete(k);throw e}));return embeddings.get(k)}
+function rankKeyword(q,docs){const a=terms(q);return docs.map(d=>({...d,score:overlap(a,terms(d.title+' '+d.text))})).sort((a,b)=>b.score-a.score).filter(d=>d.score>0)}
+async function retrieve(q,r,mode){
+ const docs=docsFor(r),lex=rankKeyword(q,docs);
+ if(mode==='keyword')return {sources:lex.slice(0,3),label:'keyword evidence',notice:null};
+ try{
+  const qv=await embed(q),vectors=await Promise.all(docs.map(policyEmbedding));
+  const semantic=docs.map((d,i)=>({...d,score:qv.reduce((sum,v,k)=>sum+v*vectors[i][k],0)})).sort((a,b)=>b.score-a.score);
+  let ranks=new Map();for(const [list,weight] of [[semantic,1],[lex,1.25]])for(const [i,d] of list.entries())ranks.set(d.id,(ranks.get(d.id)||0)+weight/(60+i+1));
+  return {sources:docs.filter(d=>ranks.has(d.id)).sort((a,b)=>ranks.get(b.id)-ranks.get(a.id)).slice(0,3),label:'semantic evidence',notice:null};
+ }catch{return {sources:lex.slice(0,3),label:'keyword evidence',notice:'Semantic model unavailable. Showing exact keyword evidence instead.'}}
+}
+function quoteAnswer(q,sources){
+ const a=terms(q),matches=sources.flatMap(d=>d.text.split(/(?<=[.!?])\s+/).map(sentence=>({sentence,score:overlap(a,terms(sentence)),id:d.id}))).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+ if(!matches.length)return {answer:'No matching evidence in the authorized policies.',label:'no matching evidence'};
+ const best=matches[0].score;
+ return {answer:matches.filter(x=>x.score>=Math.max(1,best-1)).slice(0,3).map(x=>x.sentence+' ['+x.id+']').join('\n\n')};
 }
 const cities={amsterdam:{activities:['Canal walk','Museum district','Vondelpark'],daily:85},lisbon:{activities:['Alfama walk','Belém visit','Riverfront'],daily:65},berlin:{activities:['Museum Island','Tiergarten','East Side Gallery'],daily:75}};
 export async function browserApi(path,opts={}){
@@ -139,12 +157,10 @@ export async function browserApi(path,opts={}){
   const r=role(h);if(resource==='documents')return docsFor(r);
   if(resource==='traces')return list('traces').filter(x=>x.role===r).reverse();
   if(resource==='ask'){
-   const start=performance.now();const sources=await retrieve(b.question,r);
-   const context=sources.map(d=>'['+d.id+'] '+d.text).join('\n');
-   // Real semantic embedding and local extractive grounding; no invented claims.
-   const answer=sources.map(d=>d.text+' ['+d.id+']').join('\n\n');
-   const elapsed=Math.round(performance.now()-start),trace=insert('traces',{role:r,latency_ms:elapsed,sources:JSON.stringify(sources.map(d=>d.id)),status:'ok',timestamp:date()});
-   return {answer,sources:sources.map(d=>({...d,excerpt:d.text})),latency_ms:elapsed,role:r,trace_id:trace.id}
+   if(!requireText(b.question,2)||b.question.length>2000)err('Question must have 2–2000 characters');
+   const start=performance.now(),retrieved=await retrieve(b.question,r,b.mode==='semantic'?'semantic':'keyword'),sources=retrieved.sources,quoted=quoteAnswer(b.question,sources);
+   const elapsed=Math.round(performance.now()-start),trace=insert('traces',{role:r,latency_ms:elapsed,sources:JSON.stringify(sources.map(d=>d.id)),status:'ok'});
+   return {answer:quoted.answer,answer_mode:quoted.label||retrieved.label,notice:retrieved.notice,sources:sources.map(d=>({...d,excerpt:d.text})),latency_ms:elapsed,role:r,trace_id:trace.id}
   }
  }
  if(module==='agents'){

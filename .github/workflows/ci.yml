@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --test 06-ai-evaluations/test-scorers.mjs
       - run: cd 06-ai-evaluations && node run.mjs
       - run: cd 02-document-review/frontend && npm install && npm run build
   framework-tests:

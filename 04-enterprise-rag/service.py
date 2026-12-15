@@ -3,7 +3,7 @@ import os, secrets, sqlite3, json, time
 from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
-from typing import Annotated
+from typing import Annotated, Literal
 from rag import query,permitted
 app=FastAPI(title="Enterprise Knowledge Assistant")
 DB=os.getenv("RAG_DB","rag-traces.db")
@@ -24,6 +24,7 @@ def identity(auth):
     raise HTTPException(401,"Invalid knowledge access token")
 class Question(BaseModel):
     question:str=Field(min_length=2,max_length=2000)
+    mode:Literal["semantic","keyword"]="semantic"
 @app.get("/health")
 def health():return {"status":"ok"}
 @app.get("/documents")
@@ -33,7 +34,7 @@ def docs(authorization:Annotated[str|None,Header()]=None):
 def ask(v:Question,authorization:Annotated[str|None,Header()]=None):
     role=identity(authorization);start=time.monotonic();status="ok";result=None
     try:
-        result=query(v.question,role)
+        result=query(v.question,role,v.mode)
     except Exception:
         status="error"
     latency=int((time.monotonic()-start)*1000)

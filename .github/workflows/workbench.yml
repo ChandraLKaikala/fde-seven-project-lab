@@ -17,6 +17,12 @@ jobs:
       - run: cd platform/frontend && VITE_PUBLIC_MODE=1 npm run build
       - run: cd platform/frontend && npx playwright install --with-deps chromium
       - run: cd platform/frontend && npm run test:public
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-ui-preview
+          path: platform/frontend/test-results/
+          retention-days: 2
   actual-services:
     runs-on: ubuntu-latest
     timeout-minutes: 20

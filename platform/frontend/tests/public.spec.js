@@ -2,6 +2,8 @@ import {test,expect} from '@playwright/test';
 test('public workbench operates actual browser-local workflows',async({page})=>{
  await page.goto('http://127.0.0.1:4173/');
  await expect(page.getByText('Browser mode ready')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Build. Validate. Ship.'})).toBeVisible();
+ await page.getByRole('button',{name:'01 Discovery'}).click();
  await page.getByLabel('Requirement',{exact:true}).fill('Validate invoice arithmetic');
  await page.getByLabel('Acceptance criteria').fill('Total must equal net plus VAT');
  await page.getByRole('button',{name:'Add requirement'}).click();
@@ -27,6 +29,12 @@ test('public workbench operates actual browser-local workflows',async({page})=>{
  await page.getByRole('button',{name:'Load permitted documents'}).click();
  await expect(page.getByText('Expense submissions')).toBeVisible();
  await expect(page.getByText('Finance invoice policy')).toHaveCount(0);
+ await page.getByRole('button',{name:'Ask knowledge assistant'}).click();
+ await expect(page.locator('.answer')).toContainText('30 days');
+ await expect(page.locator('.answer')).toContainText('keyword evidence');
+ await page.getByLabel('Question',{exact:true}).fill('volcanoes on Mars');
+ await page.getByRole('button',{name:'Ask knowledge assistant'}).click();
+ await expect(page.locator('.answer')).toContainText('No matching evidence');
  await page.getByRole('button',{name:'05 Agents'}).click();
  await page.getByRole('button',{name:'Run workflow'}).click();
  await expect(page.getByText('Alfama walk')).toBeVisible();
@@ -44,4 +52,33 @@ test('public workbench operates actual browser-local workflows',async({page})=>{
  await page.reload();
  await page.getByRole('button',{name:'07 Deployment'}).click();
  await expect(page.getByText('Persist this test task')).toBeVisible();
+});
+
+test('dashboard, project search, theme and mobile navigation',async({page},testInfo)=>{
+ await page.goto('http://127.0.0.1:4173/');
+ await expect(page.getByRole('heading',{name:'Project workspace'})).toBeVisible();
+ await expect(page.locator('.project-card')).toHaveCount(7);
+ await expect(page.getByText('7 / 7 modules reachable')).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('overview-light.png'),fullPage:true});
+ await page.getByRole('button',{name:'Switch to dark theme'}).click();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ await page.screenshot({path:testInfo.outputPath('overview-dark.png'),fullPage:true});
+ await page.keyboard.press('Control+k');
+ await expect(page.getByRole('dialog')).toBeVisible();
+ await page.getByLabel('Search project modules').fill('MongoDB');
+ await page.getByLabel('Search project modules').press('Enter');
+ await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
+ await expect(page).toHaveURL(/#deployment$/);
+ await page.reload();
+ await expect(page.getByRole('heading',{name:'Production deployment'})).toBeVisible();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ await page.getByRole('button',{name:'Switch to light theme'}).click();
+ await page.setViewportSize({width:390,height:844});
+ await page.getByRole('button',{name:'Toggle navigation'}).click();
+ await page.getByRole('button',{name:'Overview',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Build. Validate. Ship.'})).toBeVisible();
+ await expect(page).toHaveURL(/#overview$/);
+ const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+ expect(overflow).toBeFalsy();
+ await page.screenshot({path:testInfo.outputPath('overview-mobile.png'),fullPage:true});
 });
