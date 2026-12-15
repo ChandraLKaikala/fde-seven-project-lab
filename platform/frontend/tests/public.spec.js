@@ -59,11 +59,12 @@ test('dashboard, project search, theme and mobile navigation',async({page},testI
  await expect(page.getByRole('heading',{name:'Project workspace'})).toBeVisible();
  await expect(page.locator('.project-card')).toHaveCount(7);
  await expect(page.getByText('7 / 7 modules reachable')).toBeVisible();
- await page.screenshot({path:testInfo.outputPath('overview-light.png'),fullPage:true});
+ await page.screenshot({path:testInfo.outputPath('overview-light.png'),fullPage:true,animations:'disabled'});
  await page.getByRole('button',{name:'Switch to dark theme'}).click();
  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('fde-theme')||sessionStorage.getItem('fde-theme'))).toBe('dark');
- await page.screenshot({path:testInfo.outputPath('overview-dark.png'),fullPage:true});
+ await expect(page).toHaveURL(/theme=dark/);
+ await page.screenshot({path:testInfo.outputPath('overview-dark.png'),fullPage:true,animations:'disabled'});
  await page.keyboard.press('Control+k');
  await expect(page.getByRole('dialog')).toBeVisible();
  await page.getByLabel('Search project modules').fill('MongoDB');
@@ -81,5 +82,5 @@ test('dashboard, project search, theme and mobile navigation',async({page},testI
  await expect(page).toHaveURL(/#overview$/);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
  expect(overflow).toBeFalsy();
- await page.screenshot({path:testInfo.outputPath('overview-mobile.png'),fullPage:true});
+ await page.screenshot({path:testInfo.outputPath('overview-mobile.png'),fullPage:true,animations:'disabled'});
 });
