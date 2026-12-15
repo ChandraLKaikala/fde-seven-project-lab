@@ -22,6 +22,16 @@ jobs:
           node-version: '22'
       - run: cd 06-ai-evaluations && node run.mjs
       - run: cd 02-document-review/frontend && npm install && npm run build
+  framework-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r 04-enterprise-rag/requirements.txt -r 05-agentic-workflows/requirements.txt
+      - run: cd 04-enterprise-rag && python -m unittest -v test_rag
+      - run: cd 05-agentic-workflows && python -m unittest -v test_agent
   fullstack:
     runs-on: ubuntu-latest
     steps:

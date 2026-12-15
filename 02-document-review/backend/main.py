@@ -75,8 +75,10 @@ class Decision(BaseModel):
     action: Literal["approved","rejected","correction_requested"]
     reason: str=Field(min_length=3,max_length=1000)
 
-def create_review(text):
-    if os.getenv("EXTRACTION_MODE") == "ollama":
+def create_review(text, extracted=None):
+    if extracted is not None:
+        d=extracted
+    elif os.getenv("EXTRACTION_MODE") == "ollama":
         try:
             from ollama_extract import extract_with_model
             d=extract_with_model(text)
@@ -99,9 +101,17 @@ def health(): return {"status":"ok"}
 @app.post("/reviews",status_code=201)
 def from_text(doc:TextDocument): return create_review(doc.text)
 @app.post("/upload",status_code=201)
-async def upload(file:UploadFile=File(...)):
+async def upload(file:UploadFile=File(...),kind:Literal["invoice","receipt"]="invoice"):
     body=await file.read(10*1024*1024+1)
     if len(body)>10*1024*1024: raise HTTPException(413,"Maximum 10 MB")
+    if os.getenv("EXTRACTION_MODE")=="azure":
+        try:
+            from azure_extract import extract_azure
+            if Path(file.filename or "").suffix.lower() not in (".pdf",".png",".jpg",".jpeg"):
+                raise HTTPException(422,"Azure extraction accepts PDF and images")
+            return create_review("",extracted=extract_azure(body,kind))
+        except HTTPException: raise
+        except Exception: raise HTTPException(502,"Azure extraction unavailable or not explicitly enabled")
     try: txt=file_text(file.filename or "",body)
     except (ValueError,UnicodeError,OSError,subprocess.SubprocessError): raise HTTPException(422,"Unable to extract document using local parser")
     if not txt.strip(): raise HTTPException(422,"No text extracted")
