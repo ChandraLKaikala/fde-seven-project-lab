@@ -1,33 +1,26 @@
-name: Capture workbench demonstration
+name: Indian English demonstration narration
 on:
   push:
     branches: [demo-video-capture]
 permissions:
   contents: read
 jobs:
-  capture:
+  narration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: cd platform/frontend && npm install && VITE_PUBLIC_MODE=1 npm run build
-      - run: pip install playwright reportlab
-      - run: python -m playwright install --with-deps chromium
-      - run: |
-          python -m http.server 8765 --bind 127.0.0.1 --directory platform/frontend/dist &
-          sleep 2
-          python demo-video/capture.py
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - run: pip install piper-tts huggingface_hub
+      - name: Synthesize Indian English narration
+        env:
+          HF_HUB_DISABLE_XET: '1'
+          OMP_NUM_THREADS: '2'
+        run: python demo-video/narrate.py
+      - uses: actions/upload-artifact@v4
         with:
-          name: workbench-demo-captures
-          path: |
-            demo-video/screens
-            demo-video/scenes.json
+          name: indian-english-narration
+          path: demo-video/indian-audio/
           retention-days: 1
