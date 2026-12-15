@@ -5,6 +5,7 @@ RUN npm install
 COPY platform/frontend .
 COPY 04-enterprise-rag/policies.json /repo/04-enterprise-rag/policies.json
 COPY 06-ai-evaluations/changelog.mjs 06-ai-evaluations/github-changelog.mjs /repo/06-ai-evaluations/
+COPY tests/fixtures/generated-preview.webm.b64 /repo/tests/fixtures/generated-preview.webm.b64
 RUN npm run build
 FROM nginx:alpine
 COPY platform/runtime/nginx.conf /etc/nginx/conf.d/default.conf

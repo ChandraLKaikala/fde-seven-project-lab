@@ -32,6 +32,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d
       - run: python platform/runtime/smoke.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd platform/frontend && npm ci && npx playwright install --with-deps chromium
+      - name: Verify connected case through actual browser and API gateway
+        run: cd platform/frontend && FDE_TEST_URL=http://127.0.0.1:8080/ npx playwright test tests/delivery.spec.js --grep "connected delivery case"
       - run: |
           docker compose exec -T ollama ollama pull "$OLLAMA_MODEL"
           docker compose exec -T ollama ollama pull nomic-embed-text

@@ -1,5 +1,12 @@
 # FDE Seven Project Lab
 
+## Workbench v5.0 — connected delivery workspace
+
+- A new guided end-to-end delivery case writes and reads real project records across all seven modules, with human invoice approval, cited financial evidence, tool-routed reconciliation, quality regression detection, persisted release task and exportable evidence. The reference quality gate is an evaluator benchmark, not independent validation of the invoice.
+- Redesigned enterprise UI, source-document previews, server-side paginated social API search, repeatable retrieval hit-rate benchmark, paired evaluation-run comparisons, optional live travel weather via Open-Meteo and an original one-click Go/IndexedDB media clip.
+- Public GitHub Pages remains free; [run the full Docker backend](docs/deployment-v5.md) with one command and no paid model API. GitHub Actions verifies the actual service gateway in Chromium as well as individual service smoke tests.
+- Course fidelity remains independently implemented functionality, not a copy of instructors' proprietary interfaces; paid provider integrations and live hosting still require authorization.
+
 ## Workbench v4.0 — tutorial alignment expansion
 
 - Customer discovery risk register, mitigations and export; multilingual labeled invoice parsing and scanned PDF OCR.
