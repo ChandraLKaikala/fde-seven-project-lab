@@ -1,0 +1,22 @@
+{
+  "name": "fde-project-workbench",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test:public": "playwright test"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@huggingface/transformers": "^3.7.0",
+    "pdfjs-dist": "^4.10.38",
+    "tesseract.js": "^6.0.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0",
+    "@playwright/test": "^1.51.0"
+  }
+}

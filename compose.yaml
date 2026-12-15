@@ -1,0 +1,85 @@
+name: fde-lab
+services:
+  portal:
+    build:
+      context: .
+      dockerfile: platform/runtime/portal.Dockerfile
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [discovery, review, integration, rag, agents, evals, tasks]
+  discovery:
+    build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: platform/discovery}}
+    environment: {DISCOVERY_DB: /data/discovery.db}
+    volumes: ["discovery-data:/data"]
+  review:
+    build: {context: ., dockerfile: platform/runtime/review.Dockerfile}
+    environment:
+      REVIEW_DB: /data/review.db
+      EXTRACTION_MODE: ${EXTRACTION_MODE:-local}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    volumes: ["review-data:/data"]
+  postgres:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: fde, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-local-demo-only}", POSTGRES_DB: fde}
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U fde -d fde"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  integration:
+    build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: 03-enterprise-integration}}
+    environment:
+      DATABASE_URL: "postgresql+psycopg://fde:${POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/fde"
+      JWT_SECRET: "${JWT_SECRET:-local-only-change-this-secret-before-sharing}"
+    depends_on: {postgres: {condition: service_healthy}}
+  ollama:
+    image: ollama/ollama:latest
+    volumes: ["ollama-data:/root/.ollama"]
+  rag:
+    build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: 04-enterprise-rag}}
+    command: ["uvicorn","service:app","--host","0.0.0.0","--port","8000"]
+    environment:
+      RAG_DB: /data/rag.db
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      EMPLOYEE_KEY: ${EMPLOYEE_KEY:-local-employee-demo}
+      FINANCE_KEY: ${FINANCE_KEY:-local-finance-demo}
+    volumes: ["rag-data:/data"]
+  agents:
+    build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: 05-agentic-workflows}}
+    command: ["uvicorn","service:app","--host","0.0.0.0","--port","8000"]
+    environment:
+      AGENT_DB: /data/agent.sqlite
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      AGENT_KEY: ${AGENT_KEY:-local-agent-demo}
+    volumes: ["agents-data:/data"]
+  evals:
+    build: {context: ., dockerfile: platform/runtime/evals.Dockerfile}
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    volumes: ["eval-data:/data"]
+  mongo:
+    image: mongo:7
+    volumes: ["mongo-data:/data/db"]
+    healthcheck:
+      test: ["CMD","mongosh","--quiet","--eval","db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  tasks:
+    build: 07-production-deployment/server
+    environment: {MONGO_URI: mongodb://mongo:27017}
+    depends_on: {mongo: {condition: service_healthy}}
+volumes:
+  discovery-data:
+  review-data:
+  postgres-data:
+  ollama-data:
+  rag-data:
+  agents-data:
+  eval-data:
+  mongo-data:

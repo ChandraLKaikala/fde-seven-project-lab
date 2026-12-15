@@ -17,7 +17,7 @@ class State(TypedDict,total=False):
     itinerary:dict
     result:str
 def classify(s):
-    llm=ChatOllama(model=os.getenv("OLLAMA_MODEL","qwen2.5:3b"),temperature=0).with_structured_output(Route)
+    llm=ChatOllama(model=os.getenv("OLLAMA_MODEL","qwen2.5:3b"),temperature=0,base_url=os.getenv("OLLAMA_URL","http://127.0.0.1:11434")).with_structured_output(Route)
     route=llm.invoke("Extract destination and days only. Choose unknown for unsupported cities. Default days 1. Request: "+s["request"][:1500])
     return {"route":route.model_dump()}
 def plan(s):

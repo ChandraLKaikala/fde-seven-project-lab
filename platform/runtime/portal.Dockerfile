@@ -1,0 +1,12 @@
+FROM node:22-alpine AS build
+WORKDIR /repo/platform/frontend
+COPY platform/frontend/package.json .
+RUN npm install
+COPY platform/frontend .
+COPY 04-enterprise-rag/policies.json /repo/04-enterprise-rag/policies.json
+COPY 06-ai-evaluations/changelog.mjs /repo/06-ai-evaluations/changelog.mjs
+RUN npm run build
+FROM nginx:alpine
+COPY platform/runtime/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /repo/platform/frontend/dist /usr/share/nginx/html
+EXPOSE 8080

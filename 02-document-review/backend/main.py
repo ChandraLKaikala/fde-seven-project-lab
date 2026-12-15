@@ -101,8 +101,8 @@ def health(): return {"status":"ok"}
 @app.post("/reviews",status_code=201)
 def from_text(doc:TextDocument): return create_review(doc.text)
 @app.post("/upload",status_code=201)
-async def upload(file:UploadFile=File(...),kind:Literal["invoice","receipt"]="invoice"):
-    body=await file.read(10*1024*1024+1)
+def upload(file:UploadFile=File(...),kind:Literal["invoice","receipt"]="invoice"):
+    body=file.file.read(10*1024*1024+1)
     if len(body)>10*1024*1024: raise HTTPException(413,"Maximum 10 MB")
     if os.getenv("EXTRACTION_MODE")=="azure":
         try:
@@ -134,3 +134,33 @@ def decide(pk:int,decision:Decision):
 @app.get("/reviews/{pk}/history")
 def history(pk:int):
     with db() as c: return [dict(r) for r in c.execute("SELECT * FROM history WHERE review_id=? ORDER BY id",(pk,))]
+
+class Correction(BaseModel):
+    type:Literal["invoice","receipt","unknown"]
+    vendor:str|None=None
+    document_number:str|None=None
+    date:str|None=None
+    currency:str|None=None
+    net:str|None=None
+    vat:str|None=None
+    total:str|None=None
+    description:str|None=None
+    reason:str=Field(min_length=3,max_length=1000)
+
+@app.put("/reviews/{pk}")
+def correct(pk:int,correction:Correction):
+    d=correction.model_dump(exclude={"reason"})
+    errors,gl=validate(d)
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row=c.execute("SELECT * FROM reviews WHERE id=?",(pk,)).fetchone()
+        if not row:raise HTTPException(404,"Unknown review")
+        if row["status"] not in ("pending","correction_requested"):raise HTTPException(409,"Final decisions cannot be edited")
+        for r in c.execute("SELECT data FROM reviews WHERE id<>?",(pk,)):
+            prev=json.loads(r["data"])
+            if d["vendor"] and d["document_number"] and (prev.get("vendor"),prev.get("document_number"))==(d["vendor"],d["document_number"]):
+                errors.append("Possible duplicate");break
+        d.update(errors=errors,gl_account=gl)
+        c.execute("UPDATE reviews SET data=?,status='pending' WHERE id=?",(json.dumps(d),pk))
+        c.execute("INSERT INTO history(review_id,action,reason,timestamp) VALUES(?,?,?,?)",(pk,"corrected",correction.reason,datetime.now(timezone.utc).isoformat()))
+    return dict(id=pk,status="pending",**d)

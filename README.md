@@ -1,5 +1,17 @@
 # FDE Seven Project Lab
 
+## Run the actual seven-project workbench
+
+**[Open the public browser workbench](https://chandralkaikala.github.io/fde-seven-project-lab/)** or run all seven actual services using [the full-stack Docker workbench](platform/README.md). Browser mode performs real local operations and optional on-device ML, whereas Docker mode uses the full tutorial stack.
+
+```sh
+docker compose up --build -d
+docker compose exec ollama ollama pull qwen2.5:3b
+docker compose exec ollama ollama pull nomic-embed-text
+```
+Open http://localhost:8080 for the React workbench. Use fictional data only.
+
+
 A tutorial-aligned, independently written portfolio of seven Forward Deployed Engineering projects. All sample customers, invoices and business data are fictional. This is a learning implementation, not a production-certified system or the instructors' original code.
 
 | # | Project | Reference and implementation |
@@ -20,6 +32,6 @@ A tutorial-aligned, independently written portfolio of seven Forward Deployed En
 4. Do not set a paid provider key by default. The tutorial's Azure, cloud deployment and SaaS telemetry are optional integrations, not provisioned services. See [source and cost matrix](docs/tutorial-alignment.md).
 5. Run baseline tests from repository root: `python -m unittest discover -s tests -v` (requires the document-review requirements). The optional framework projects have additional setup and CI checks.
 
-**Deployment:** GitHub Pages serves only the static portfolio demonstration; it cannot host a Python/Go API, MongoDB or a local LLM. Use the Compose setup on your own computer for the full-stack services. No paid cloud resources are assumed.
+**Deployment:** GitHub Pages hosts an interactive browser-local version. It does not host Python/Go servers or databases; the complete Compose stack does. No paid cloud resources are assumed.
 
 Never use real supplier documents, employee identifiers, payment details, or credentials with this demo. For real deployment add external authentication, TLS, rate limiting, backups, retention, load tests and security review.

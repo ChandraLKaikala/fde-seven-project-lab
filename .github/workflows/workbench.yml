@@ -1,0 +1,36 @@
+name: Workbench integration
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  public-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cd platform/frontend && npm install
+      - run: cd platform/frontend && VITE_PUBLIC_MODE=1 npm run build
+      - run: cd platform/frontend && npx playwright install --with-deps chromium
+      - run: cd platform/frontend && npm run test:public
+  actual-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OLLAMA_MODEL: qwen2.5:1.5b
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d
+      - run: python platform/runtime/smoke.py
+      - run: |
+          docker compose exec -T ollama ollama pull "$OLLAMA_MODEL"
+          docker compose exec -T ollama ollama pull nomic-embed-text
+      - run: RUN_REAL_MODEL=1 python platform/runtime/smoke.py
+      - if: failure()
+        run: docker compose logs --tail=100
+      - if: always()
+        run: docker compose down -v

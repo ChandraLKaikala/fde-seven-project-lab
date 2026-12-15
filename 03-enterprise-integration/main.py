@@ -102,3 +102,8 @@ def unvote(id:int,db:Db,user:Auth):
     p=find(db,id);v=db.get(Vote,(user.id,id))
     if v: db.delete(v);db.commit()
     return post_dict(p,db)
+
+@app.get("/health")
+def health():return {"status":"ok"}
+@app.get("/me")
+def me(user:Auth):return {"id":user.id,"email":user.email}
