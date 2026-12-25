@@ -22,9 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify optional SDK import without hosted execution
+        working-directory: 06-ai-evaluations
+        run: |
+          npm ci --ignore-scripts
+          node --input-type=module -e "import {Eval} from 'braintrust'; if (typeof Eval !== 'function') throw Error('Missing Eval export')"
       - run: node --test 06-ai-evaluations/test-*.mjs
       - run: cd 06-ai-evaluations && node run.mjs
-      - run: cd 02-document-review/frontend && npm install && npm run build
+      - run: cd 02-document-review/frontend && npm ci && npm run build
   framework-tests:
     runs-on: ubuntu-latest
     steps:

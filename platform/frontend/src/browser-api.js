@@ -101,6 +101,18 @@ function quoteAnswer(q,sources){
 }
 const cities={amsterdam:{activities:['Canal walk','Museum district','Vondelpark'],daily:85},lisbon:{activities:['Alfama walk','Belém visit','Riverfront'],daily:65},berlin:{activities:['Museum Island','Tiergarten','East Side Gallery'],daily:75}};
 export async function browserApi(path,opts={}){
+ // Every participating writer must take the same lock before reading a
+ // snapshot. Reject contention instead of replaying a stale human action.
+ if(opts.method && opts.method!=='GET' && navigator.locks?.request){
+  return navigator.locks.request(key,{mode:'exclusive',ifAvailable:true},lock=>{
+   if(!lock)err('Workspace busy. Wait for the other write to finish, then reload and review before retrying.');
+   return execute(path,opts);
+  });
+ }
+ return execute(path,opts);
+}
+
+async function execute(path,opts){
  const method=opts.method||'GET',b=opts.body||{},h=opts.headers||{},u=new URL(path,'https://local.invalid/'),parts=u.pathname.split('/').filter(Boolean),[module,resource,pk,action]=parts;
  // A model, upload or API call can finish after a different tab saved data.
  // Reject a stale snapshot instead of replacing newer records.

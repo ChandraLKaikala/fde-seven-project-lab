@@ -1,0 +1,36 @@
+# Reproducing the lab builds
+
+The baseline for this batch is `1dede33fbe7fea1e17a6f7bc852d3a38a0f53556` on main, including invoice review PR #5. Run from the repository root with Node 22.18 or later and Docker Compose. The browser and local services have separate evidence paths. No Databricks resource is involved.
+
+| ID | Baseline evidence | Verification on the proposed tree |
+| --- | --- | --- |
+| LAB-CI-002 | `.github/workflows/workbench.yml:16`, `pages-workbench.yml:21`, `demo-capture.yml:19` and `platform/runtime/portal.Dockerfile:4` resolved dependencies during builds. | Clean install from the workbench lock with install hooks disabled. Public Chromium tests and Docker gateway checks run separately in Workbench integration. Pages and demo-capture triggers stay unchanged. |
+| LAB-CI-003 | `02-document-review/frontend/package.json:1`, `07-production-deployment/client/package.json:1` and `06-ai-evaluations/package.json:1` lacked adjacent locks. The requested optional Braintrust range had no matching release, leaving the SDK absent and a newly generated lock unusable with npm ci. | Each project has its own lock. Baseline CI imports the optional Eval function without submitting data or running a hosted evaluation. The standalone invoice build and production task client build use clean installs. |
+| LAB-CI-004 | `compose.yaml:22,39,69`, `compose.pgvector.yaml:4`, and `07-production-deployment/compose.yaml:3` and `compose.dev.yaml:4` used mutable tags. | Four distinct service image indexes pinned by SHA-256. Confirm both default and pgvector gateway checks and review the image advisory output before adopting a pin. |
+| LAB-REVIEW-005 | `platform/frontend/src/browser-api.js:103-113` checked a snapshot and wrote it in separate steps. | Use one editing tab. Web Locks reject overlapping writes in participating tabs. The browser tests hold the writer lock in one tab and attempt a second-tab approval, then verify stale approval rejection after a correction. SQLite still checks revisions within its write transaction. |
+
+## Local acceptance
+
+1. Run `python -m unittest discover -s tests -p test_supply_chain.py -v`. Check package roots, SHA-512 metadata, registry origins, immutable Compose references and Dockerfile copy order.
+2. In each npm directory run `npm ci` for the invoice frontend and task client or `npm ci --ignore-scripts` for the workbench and optional SDK. Run `npm audit --package-lock-only` in all four. Lock validation does not replace advisory review. The workbench refresh to Transformers 4.3.2 addresses the previous sharp and tar advisory chains. Test optional on-device models separately before claiming model quality.
+3. Run `npm run build` in each frontend. For public mode, in `platform/frontend` run `VITE_PUBLIC_MODE=1 npm run build`, install Playwright Chromium and run `npm run test:public`. In Docker mode follow [the service checks](../platform/README.md) with fictional data only.
+4. Run `bash scripts/audit-compose.sh --list` to inspect intended image references. Run without arguments to report high and critical vulnerabilities from the public registry using a pinned Trivy scanner. It mounts only an ephemeral scanner cache. A scan error fails the job. A completed scan may still report vulnerabilities. Review affected packages, reachability and fixed versions before approval. The scan targets the runner architecture, not every architecture, Dockerfile base or locally built image.
+
+## Updating and reverting
+
+Review upstream release notes, compatibility and security advisories in a feature PR. Regenerate only the affected npm lock with `npm install --package-lock-only --ignore-scripts` after editing its manifest. Inspect the resulting package, origin and integrity changes, then repeat the clean builds. Use the same Node major as CI.
+
+For a reviewed public tag, inspect the multi-platform digest and hash the returned bytes independently. Example for PostgreSQL:
+
+```sh
+ref=postgres:16-alpine
+docker buildx imagetools inspect "$ref"
+# Use the displayed top-level index digest, including sha256, as DIGEST.
+docker buildx imagetools inspect "$ref@$DIGEST" --raw | sha256sum
+```
+
+Compare the computed value with the displayed index digest and check the required Linux architectures. Repeat for MongoDB 7, pgvector pg16, Ollama and the Trivy scanner. Change all matching references together. Revert the dependency or image change through a reviewed PR if compatibility regresses. Preserve volumes and avoid downgrading a database over incompatible persisted data.
+
+## Remaining scope
+
+Python dependencies still use per-module version ranges, for example `04-enterprise-rag/requirements.txt:1-10`. The Go service declares Go 1.23 and a specific MongoDB driver in `07-production-deployment/server/go.mod:3-5`, but no committed go.sum. Dockerfiles resolve transitive modules at build time. Existing tests exercise those runtimes. Python and Go dependency locking and dedicated vulnerability audits, Dockerfile base digests and independent model-download verification remain separate work.
