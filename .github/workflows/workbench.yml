@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: cd platform/frontend && npm install
+      - run: cd platform/frontend && npm ci --ignore-scripts
       - run: cd platform/frontend && VITE_PUBLIC_MODE=1 npm run build
       - run: cd platform/frontend && npx playwright install --with-deps chromium
       - run: cd platform/frontend && npm run test:public
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: cd platform/frontend && npm ci && npx playwright install --with-deps chromium
+      - run: cd platform/frontend && npm ci --ignore-scripts && npx playwright install --with-deps chromium
       - name: Verify connected case through actual browser and API gateway
         run: cd platform/frontend && FDE_TEST_URL=http://127.0.0.1:8080/ npx playwright test tests/delivery.spec.js --grep "connected delivery case"
       - run: |
@@ -51,3 +51,10 @@ jobs:
         run: docker compose -f compose.yaml -f compose.pgvector.yaml logs --tail=100
       - if: always()
         run: docker compose -f compose.yaml -f compose.pgvector.yaml down -v
+  image-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report high and critical vulnerabilities in pinned public service images
+        run: bash scripts/audit-compose.sh

@@ -68,3 +68,36 @@ test('uploaded source preview stays bound to its own invoice',async({page})=>{
   await page.getByRole('button',{name:/First supplier/}).first().click();
   await expect(preview).toBeVisible();
 });
+
+test('second tab cannot overwrite an active writer or approve a stale revision',async({page,context})=>{
+  test.skip(!!process.env.FDE_TEST_URL,'Browser-local storage contract');
+  const url='http://127.0.0.1:4173/#review';
+  await page.goto(url);
+  await page.getByRole('button',{name:'Extract & validate'}).click();
+  await expect(page.getByLabel('vendor',{exact:true})).toHaveValue(/.+/);
+  const other=await context.newPage();
+  await other.goto(url);
+  await other.getByRole('button',{name:/INV-2026/}).first().click();
+  const reason=other.getByLabel('Decision or correction reason');
+  await reason.fill('Verified original invoice');
+  const approve=other.getByRole('button',{name:'approved',exact:true});
+  // Hold the real origin lock while the second tab attempts a write.
+  await page.evaluate(()=>new Promise(ready=>{
+    navigator.locks.request('fde-workbench-v1',()=>new Promise(release=>{
+      window.finishWrite=release;
+      ready();
+    }));
+  }));
+  await approve.click();
+  await expect(other.getByRole('alert')).toContainText('Workspace busy');
+  await page.evaluate(()=>window.finishWrite());
+  await page.getByLabel('vendor',{exact:true}).fill('Updated supplier');
+  await page.getByLabel('Decision or correction reason').fill('Source corrected');
+  await page.getByRole('button',{name:'Save corrections'}).click();
+  await expect(page.getByText('corrected',{exact:true})).toBeVisible();
+  await approve.click();
+  await expect(other.getByRole('alert')).toContainText('Review changed');
+  const state=await other.evaluate(()=>JSON.parse(localStorage.getItem('fde-workbench-v1')));
+  expect(state.reviews[0]).toMatchObject({vendor:'Updated supplier',revision:1,status:'pending'});
+  expect(state.history.map(event=>event.action)).toEqual(['corrected']);
+});

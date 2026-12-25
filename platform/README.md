@@ -53,3 +53,9 @@ Omitting `EMPLOYEE_KEY`, `FINANCE_KEY` and `AGENT_KEY` keeps the published local
 The knowledge service rejects equal employee and finance credentials. If either role key is invalid, both roles and the knowledge health check return HTTP 503. The agent service independently checks its own key and returns 503 for invalid configuration. A missing or incorrect client credential on a configured service returns 401. Recreate the affected containers after correcting their environment. Do not expose the public browser-local demo or local APIs as an authenticated production service.
 
 Agent requests reject blank prompts and notes. Thread IDs accept up to 80 letters, digits, underscores or hyphens. Approval decisions require JSON booleans. Knowledge document links are limited to eight authorized IDs of up to 64 characters each. Uploads accept up to 600 characters of comma-separated link metadata.
+
+## One browser writer per profile
+
+Use a single editing tab for the whole browser workspace. Other tabs may monitor activity. Where Web Locks are available, participating workbench tabs hold an exclusive origin lock from the start of a write request until it finishes. A competing request fails immediately. Wait for the active tab to finish, reload the record and verify the current fields before retrying. Browsers without Web Locks, older clients and direct storage edits cannot enforce this rule. Do not rely on browser storage for multiuser transactions. For transactional invoice revisions use the local SQLite service.
+
+See [build reproducibility and advisory checks](../docs/reproducibility.md) for the lockfiles, image update process, verification commands and rollback considerations.
