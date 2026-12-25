@@ -54,3 +54,63 @@ class MultilingualTests(unittest.TestCase):
         self.assertEqual(result["type"],"invoice")
         self.assertEqual(result["total"],"121.00")
         self.assertEqual(mod.validate(result),([], "6300"))
+
+
+class InvoiceIntegrity(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        mod.DB = str(Path(tmp.name) / "review.db")
+        self.client = TestClient(mod.app)
+        self.addCleanup(self.client.close)
+
+    def test_blank_fields_cannot_borrow_the_next_line(self):
+        for value, field in [("Tulip Office Supplies","vendor"),("INV-2026-017","document_number")]:
+            text = SAMPLE.replace(value, "  ").replace("\n", "\r\n")
+            row = self.client.post("/reviews",json={"text":text}).json()
+            self.assertIsNone(row[field])
+            self.assertIn("Missing "+field,row["errors"])
+            response = self.client.post(f"/reviews/{row['id']}/decision",json={"action":"approved","reason":"Inspected"})
+            self.assertEqual(response.status_code,409)
+
+    def test_invalid_sources_never_create_reviews(self):
+        self.assertEqual(self.client.post("/reviews",json={"text":" \n "}).status_code,422)
+        for name, content in [("broken.pdf",b"%PDF-1.7 garbage"),("large.txt",b"x"*100001)]:
+            result = self.client.post("/upload",files={"file":(name,content)})
+            self.assertEqual(result.status_code,422)
+        self.assertEqual(self.client.get("/activity").json(),{"count":0})
+
+    def test_unknown_history_and_invalid_ids(self):
+        self.assertEqual(self.client.get("/reviews/1/history").status_code,404)
+        for pk in (0,-1,2**63):
+            path=f"/reviews/{pk}"
+            self.assertEqual(self.client.get(path+"/history").status_code,422)
+            self.assertEqual(self.client.post(path+"/decision",json=dict(action="rejected",reason="Wrong id")).status_code,422)
+            self.assertEqual(self.client.put(path,json=dict(type="unknown",reason="Wrong id")).status_code,422)
+
+    def test_stale_corrections_and_decisions_leave_no_audit_event(self):
+        row = self.client.post("/reviews",json={"text":SAMPLE}).json()
+        path = f"/reviews/{row['id']}"
+        correction = dict(row,reason="Checked source",vendor="Updated supplier")
+        saved = self.client.put(path,json=correction).json()
+        self.assertEqual(saved["revision"],1)
+        self.assertEqual(self.client.put(path,json=correction).status_code,409)
+        approval=dict(action="approved",reason="Verified invoice")
+        for stale in (approval,dict(approval,revision=0)):
+            self.assertEqual(self.client.post(path+"/decision",json=stale).status_code,409)
+        self.assertEqual(self.client.get("/reviews").json()[0]["vendor"],"Updated supplier")
+        latest = self.client.post(path+"/decision",json=dict(approval,revision=1)).json()
+        self.assertEqual(latest["revision"],2)
+        self.assertEqual([r["action"] for r in self.client.get(path+"/history").json()],["corrected","approved"])
+
+    def test_request_then_correct_then_approve(self):
+        row = self.client.post("/reviews",json={"text":SAMPLE}).json()
+        path = f"/reviews/{row['id']}"
+        requested=self.client.post(path+"/decision",json=dict(action="correction_requested",reason="Check source")).json()
+        self.assertEqual(requested["revision"],1)
+        update=dict(row,reason="Checked source")
+        self.assertEqual(self.client.put(path,json=update).status_code,409)
+        saved=self.client.put(path,json=dict(update,revision=1)).json()
+        self.assertEqual(saved["status"],"pending")
+        approval=dict(action="approved",reason="Validated",revision=saved["revision"])
+        self.assertEqual(self.client.post(path+"/decision",json=approval).status_code,200)

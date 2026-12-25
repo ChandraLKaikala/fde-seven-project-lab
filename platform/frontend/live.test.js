@@ -60,3 +60,19 @@ test('Docker polling waits for the previous request and stops after cleanup',asy
   t.mock.timers.tick(50000);
   assert.equal(pending.length,2);
 });
+
+import {amountError,nextRevision} from './src/invoice.js';
+
+test('invoice arithmetic compares exact cents through the 16-digit limit',()=>{
+  assert.equal(amountError({net:'80000000000000.01',vat:'0',total:'80000000000000.02'}),'Net + VAT does not equal total');
+  assert.equal(amountError({net:'9999999999999999.9',vat:'0.09',total:'9999999999999999.99'}),null);
+  for (const value of ['1e8','1.234','-1','10000000000000000',null,1])
+    assert.equal(amountError({net:value,vat:'0',total:value}),'Invalid decimal amounts');
+});
+
+test('legacy reviews start at revision zero and stale edits fail',()=>{
+  assert.equal(nextRevision({},{}),1);
+  assert.equal(nextRevision({revision:1},{revision:1}),2);
+  for (const revision of [0,undefined,null,'1',true])
+    assert.throws(()=>nextRevision({revision:1},{revision}),/Review changed/);
+});
