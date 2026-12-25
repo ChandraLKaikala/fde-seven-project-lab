@@ -8,8 +8,16 @@ go version | grep -F ' go1.27.5 '
 # Apply only the dependency set required by x/net. The 7 new module
 # checksums (module and go.mod each) are pinned separately from upstream.
 cat mongo-tools.sum >> go.sum
-for module in $(awk '$2 !~ /\// {print $1 "@" $2}' mongo-tools.sum); do
+modules=$(awk '$2 !~ /\// {print $1 "@" $2}' mongo-tools.sum)
+for module in $modules; do
     go mod edit -require="$module"
+done
+# Keep the release's third-party notices valid. Review changed licenses
+# before accepting a future dependency bump.
+cache=$(go env GOMODCACHE)
+for module in $modules; do
+    go mod download "$module"
+    cmp "vendor/${module%@*}/LICENSE" "$cache/$module/LICENSE"
 done
 mkdir -p /out/bin /out/docs
 for tool in bsondump mongoimport mongoexport mongodump mongorestore mongofiles mongostat mongotop; do

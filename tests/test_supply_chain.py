@@ -39,6 +39,25 @@ class SupplyChain(unittest.TestCase):
             dockerfile = (ROOT/path).read_text()
             self.assertLess(dockerfile.index("package-lock.json"), dockerfile.index("RUN npm ci"))
 
+    def test_mongo_tool_source_and_module_pins(self):
+        context = ROOT/"platform/runtime/database"
+        script = (context/"build-tools.sh").read_text()
+        source = re.search(r"^revision=([0-9a-f]{40})$", script, re.M).group(1)
+        self.assertIn("mongodb/mongo-tools/tar.gz/" + source, (context/"Dockerfile").read_text())
+        sums = (context/"mongo-tools.sum").read_text().splitlines()
+        self.assertEqual(len(sums), 14)
+        versions = set()
+        for line in sums:
+            module, version, digest = line.split()
+            self.assertRegex(module, r"^golang.org/x/(crypto|mod|net|sync|sys|term|text)$")
+            self.assertRegex(version, r"^v0\.\d+\.\d+(/go\.mod)?$")
+            self.assertTrue(digest.startswith("h1:"))
+            self.assertEqual(len(base64.b64decode(digest[3:], validate=True)), 32)
+            versions.add((module, version))
+        archives = {(m, v) for m, v in versions if "/" not in v}
+        self.assertEqual(len({m for m, _ in archives}), 7)
+        self.assertEqual(versions, archives | {(m, v + "/go.mod") for m, v in archives})
+
     def test_compose_uses_consistent_immutable_images(self):
         context = ROOT/"platform/runtime/database"
         spec = (context/"Dockerfile").read_text()

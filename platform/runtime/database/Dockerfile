@@ -14,7 +14,7 @@ COPY --from=compiler /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:${PATH} GOTOOLCHAIN=local CGO_ENABLED=1
 WORKDIR /build
 RUN apt-get -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update \
- && DEBIAN_FRONTEND=noninteractive apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends gcc libc6-dev libkrb5-dev
+ && DEBIAN_FRONTEND=noninteractive apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends gcc libc6-dev libkrb5-dev diffutils
 ADD --checksum=sha256:f7cf82a58c73bbf5ebe80a1fba787dc0b75d481c6e8b31a81e30cce10efc4086 https://codeload.github.com/mongodb/mongo-tools/tar.gz/99fd6bc7140e31e0287a9b4ef7e03194d834c7f0 /tmp/tools.tar.gz
 RUN tar -xzf /tmp/tools.tar.gz --strip-components=1
 COPY mongo-tools.sum build-tools.sh ./
