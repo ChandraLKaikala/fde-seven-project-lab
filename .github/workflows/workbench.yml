@@ -44,9 +44,14 @@ jobs:
       - run: RUN_REAL_MODEL=1 python platform/runtime/smoke.py
       - name: Verify optional local pgvector backend
         run: |
-          docker compose -f compose.yaml -f compose.pgvector.yaml up -d vector-db rag
+          docker compose -f compose.yaml -f compose.pgvector.yaml up --build -d vector-db rag
           docker compose restart portal
           python platform/runtime/pgvector_smoke.py
+          vector=(docker compose -f compose.yaml -f compose.pgvector.yaml)
+          "${vector[@]}" restart vector-db
+          "${vector[@]}" up -d --wait vector-db
+          test "$("${vector[@]}" exec -T vector-db psql -U rag -d rag -Atc "SELECT extversion FROM pg_extension WHERE extname='vector'")" = 1.0.0
+          "${vector[@]}" exec -T vector-db psql -U rag -d rag -Atc 'SELECT count(*) FROM rag_vectors' | grep -Ex '[1-9][0-9]*'
       - name: Check patched database images used by the integration tests
         run: bash scripts/audit-compose.sh --running
       - if: failure()

@@ -43,10 +43,17 @@ class SupplyChain(unittest.TestCase):
         context = ROOT/"platform/runtime/database"
         spec = (context/"Dockerfile").read_text()
         stages = {target: ref for ref, target in re.findall(r"^FROM (\S+) AS (\S+)$", spec, re.M)}
-        self.assertEqual(set(stages), {"helper", "db-mongo", "db-postgres", "db-vector"})
+        self.assertEqual(set(stages), {"helper", "db-mongo", "db-postgres", "vector-build", "db-vector"})
         self.assertRegex(spec, r"ADD --checksum=sha256:[0-9a-f]{64} https://codeload.github.com/tianon/gosu/tar.gz/[0-9a-f]{40} ")
-        self.assertEqual(spec.count("COPY --from=helper /out/gosu /usr/local/bin/gosu"), 3)
-        refs = list(stages.values())
+        self.assertEqual(spec.count("COPY --from=helper /out/gosu /usr/local/bin/gosu"), 2)
+        self.assertEqual(stages.pop("vector-build"), "db-postgres")
+        self.assertEqual(stages["db-vector"], "db-postgres")
+        self.assertRegex(spec, r"ADD --checksum=sha256:[0-9a-f]{64} https://codeload.github.com/pgvector/pgvector/tar.gz/[0-9a-f]{40} ")
+        vector = (ROOT/"compose.pgvector.yaml").read_text()
+        self.assertIn("vector-alpine-data:/var/lib/postgresql/data", vector)
+        self.assertNotIn("vector-data:", vector)
+        refs = [ref for ref in stages.values() if ref != "db-postgres"]
+        refs.extend(re.findall(r"pgvector/pgvector:[^'\s]+", (ROOT/"scripts/audit-compose.sh").read_text()))
         for path, targets in {
             "compose.yaml": ["db-postgres", "db-mongo"],
             "compose.pgvector.yaml": ["db-vector"],

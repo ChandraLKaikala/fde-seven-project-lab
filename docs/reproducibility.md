@@ -37,7 +37,7 @@ Python dependencies still use per-module version ranges, for example `04-enterpr
 
 ## Database container remediation
 
-The [upstream image scan](https://github.com/ChandraLKaikala/fde-seven-project-lab/actions/runs/51826601466/job/160225525328) reported CVE-2025-68121 in the Go standard library embedded in gosu on all three database images. Package detection alone does not establish exploitability. The [database Dockerfile](../platform/runtime/database/Dockerfile) preserves the original image digests and entrypoints, rebuilds [gosu 1.20](https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565) using Go 1.27.5, checks the source archive and module checksums, and tests switching to the database user. Use a recent Docker BuildKit with ADD checksum support. Alpine BusyBox and selected Debian runtime packages receive updates from their own distribution. These repository updates vary over time. Use a fresh build to pick up fixes.
+The [upstream image scan](https://github.com/ChandraLKaikala/fde-seven-project-lab/actions/runs/51826601466/job/160225525328) reported CVE-2025-68121 in the Go standard library embedded in gosu on all three database images. Package detection alone does not establish exploitability. The [database Dockerfile](../platform/runtime/database/Dockerfile) preserves the original image digests and entrypoints, rebuilds [gosu 1.20](https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565) using Go 1.27.5, checks the source archive and module checksums, and tests switching to the database user. Use a recent Docker BuildKit with ADD checksum support. Alpine BusyBox receives distribution updates. These repository updates vary over time. Use a fresh build to pick up fixes.
 
 From the repository root, run the following with Docker Compose and Python 3.
 
@@ -47,7 +47,13 @@ docker compose -f compose.yaml -f compose.pgvector.yaml up -d --wait postgres mo
 bash scripts/audit-compose.sh --running
 ```
 
-Workbench integration runs this audit after the service and pgvector checks. It exports the exact images by running container image ID, one at a time, without exporting database volumes. The scanner receives a read-only tarball and an ephemeral cache. Missing inventories, incorrect helper versions, scanner errors and critical gosu findings fail the check. All high and critical findings are printed, including unfixed OS issues. The separate upstream scan continues to show the original base images and Ollama.
+Workbench integration runs this audit after the service and pgvector checks. It exports the exact images by running container image ID, one at a time, without exporting database volumes. The scanner receives a read-only tarball and an ephemeral cache. Missing inventories, incorrect helper versions, scanner errors and critical runtime findings fail the check. All high and critical findings are printed, including unfixed OS issues. The separate upstream scan continues to show the original base images and Ollama.
+
+### pgvector storage
+
+The optional RAG backend builds [pgvector 1.0.0](https://github.com/pgvector/pgvector/tree/5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc) against the pinned PostgreSQL 16 Alpine server. Verify the archive digest and extension version on upgrades. CI exercises retrieval, restarts the database and checks extension and vector persistence. The upstream report includes the retired Debian image for comparison.
+
+Rebuild before starting the overlay. Compose creates a separate `vector-alpine-data` cache. The first query re-embeds the authorized source chunks. The old `vector-data` volume remains untouched. Never point Alpine at a Debian data directory. If the old volume contains extra data, back it up and validate a logical export and import in isolation before switching. For rollback restore the previous Compose and Dockerfile revision together and rebuild against the original volume. Do not use `down -v` on persistent installations.
 
 [Debian CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) remains open for libxml2 on Trixie at review time. Monitor the vendor tracker and repeat the fresh build and scan when a stable fix arrives. Avoid mixing unstable packages into the pgvector image. To roll back, revert the Dockerfile and Compose changes together and recreate the affected services with the prior reviewed images. Retain the existing named volumes.
 

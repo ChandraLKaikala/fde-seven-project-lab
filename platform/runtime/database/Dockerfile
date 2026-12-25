@@ -24,11 +24,17 @@ COPY --from=helper /out/gosu /usr/local/bin/gosu
 RUN apk upgrade --no-cache busybox busybox-binsh ssl_client \
  && test "$(gosu postgres id -u)" = "$(id -u postgres)"
 
-FROM pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 AS db-vector
-COPY --from=helper /out/gosu /usr/local/bin/gosu
-# Only update installed OS packages within Trixie. Do not change PostgreSQL or pgvector.
-RUN apt-get -o APT::Update::Error-Mode=any update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade --no-install-recommends \
-      libc6 libc-bin libc-l10n locales libxml2 libzstd1 zstd passwd login.defs \
- && rm -rf /var/lib/apt/lists/* \
- && test "$(gosu postgres id -u)" = "$(id -u postgres)"
+# Match the server ABI exactly. Keep build tools out of the runtime image.
+FROM db-postgres AS vector-build
+ADD --checksum=sha256:da29e434fa3eca443878bd6f7995b1ed9479130185a83d5e8dd7214e940dc247 https://codeload.github.com/pgvector/pgvector/tar.gz/5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc /tmp/vector.tar.gz
+WORKDIR /src
+RUN apk add --no-cache build-base \
+ && tar -xzf /tmp/vector.tar.gz --strip-components=1 \
+ && make OPTFLAGS= with_llvm=no \
+ && make OPTFLAGS= with_llvm=no DESTDIR=/out install \
+ && test -s "/out$(pg_config --pkglibdir)/vector.so" \
+ && test -s "/out$(pg_config --sharedir)/extension/vector--1.0.0.sql" \
+ && cp LICENSE /out/usr/local/share/pgvector-LICENSE
+
+FROM db-postgres AS db-vector
+COPY --from=vector-build /out/ /

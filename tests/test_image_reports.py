@@ -15,7 +15,7 @@ class DatabaseReports(unittest.TestCase):
     def test_vendor_critical_remains_visible(self):
         self.os["Vulnerabilities"] = [{"Severity": "CRITICAL", "PkgName": "libxml2",
                                       "VulnerabilityID": "CVE-2026-6653", "InstalledVersion": "2.9"}]
-        with redirect_stdout(StringIO()) as out:
+        with redirect_stdout(StringIO()) as out, self.assertRaisesRegex(ValueError, "Critical"):
             check("vector-db", {"Results": [self.os, self.helper]})
         self.assertIn("CVE-2026-6653 libxml2", out.getvalue())
         self.assertIn("vector-db HIGH=0 CRITICAL=1", out.getvalue())

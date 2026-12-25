@@ -30,6 +30,8 @@ def check(service, report):
         raise ValueError("Missing OS or gosu package inventory")
     if helper_critical:
         raise ValueError("Critical vulnerability in gosu")
+    if totals["CRITICAL"]:
+        raise ValueError("Critical vulnerability in runtime image")
     if service == "mongo":
         print("js-yaml inventory", sorted(yaml_versions))
         if yaml_versions != {"3.15.3"} or yaml_finding:

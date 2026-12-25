@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scanner=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 compose=(docker compose -f compose.yaml -f compose.pgvector.yaml)
-images=$({ "${compose[@]}" config --images
+# Keep the retired Debian base in the comparison report during migration.
+images=$({ echo 'pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30'
+           "${compose[@]}" config --images
            awk '$1 == "FROM" && $4 ~ /^db-/ { print $2 }' platform/runtime/database/Dockerfile
          } |
          grep -E '@sha256:[a-f0-9]{64}$' | sort -u)

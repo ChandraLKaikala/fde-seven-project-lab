@@ -11,7 +11,7 @@
 
 - Customer discovery risk register, mitigations and export; multilingual labeled invoice parsing and scanned PDF OCR.
 - SQLAlchemy/Alembic schema migrations, indexed vote aggregation and bounded post search.
-- Knowledge ingestion (TXT, MD, PDF and image OCR), role-scoped graph traversal and LangGraph corrective retrieval; optional local pgvector and ColPali visual retrieval lab.
+- Knowledge ingestion (TXT, MD, PDF and image OCR), role-scoped graph traversal and LangGraph corrective retrieval; optional local [pgvector with a separate Alpine cache volume](docs/reproducibility.md#pgvector-storage) and ColPali visual retrieval lab.
 - Three agent applications: travel plan with approval, persistent conversational assistant with calculator, and four-stage writing workflow.
 - Actual public GitHub changelog evidence, prompt variants, experiment history and feedback.
 - Local video catalog with IndexedDB browser storage or Go Range streaming and MongoDB metadata, Docker development stack and opt-in GHCR workflow.
