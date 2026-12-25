@@ -47,8 +47,8 @@ services:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
-      EMPLOYEE_KEY: ${EMPLOYEE_KEY:-local-employee-demo}
-      FINANCE_KEY: ${FINANCE_KEY:-local-finance-demo}
+      EMPLOYEE_KEY: ${EMPLOYEE_KEY-local-employee-demo}
+      FINANCE_KEY: ${FINANCE_KEY-local-finance-demo}
     volumes: ["rag-data:/data"]
   agents:
     build: {context: ., dockerfile: platform/runtime/python.Dockerfile, args: {MODULE: 05-agentic-workflows}}
@@ -57,7 +57,7 @@ services:
       AGENT_DB: /data/agent.sqlite
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
-      AGENT_KEY: ${AGENT_KEY:-local-agent-demo}
+      AGENT_KEY: ${AGENT_KEY-local-agent-demo}
     volumes: ["agents-data:/data"]
   evals:
     build: {context: ., dockerfile: platform/runtime/evals.Dockerfile}

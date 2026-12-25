@@ -2,14 +2,15 @@
 import hashlib, json, os, sqlite3, io, subprocess, tempfile
 from pathlib import Path
 from contextlib import contextmanager
-from pydantic import BaseModel, Field
-from typing import Literal
+from pydantic import BaseModel, Field, ConfigDict
+from typing import Literal, Annotated
 
 class NewDocument(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     title:str=Field(min_length=3,max_length=120)
     text:str=Field(min_length=10,max_length=60000)
     role:Literal["all","finance"]="finance"
-    links:list[str]=Field(default_factory=list,max_length=8)
+    links:list[Annotated[str, Field(min_length=1,max_length=64)]]=Field(default_factory=list,max_length=8)
     kind:Literal["text","pdf","image"]="text"
 
 @contextmanager
