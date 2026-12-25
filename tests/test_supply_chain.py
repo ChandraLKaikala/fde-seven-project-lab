@@ -68,6 +68,8 @@ class SupplyChain(unittest.TestCase):
             for directory, target in builds:
                 self.assertEqual((source.parent/directory).resolve(), context)
                 self.assertIn(target, stages)
+        self.assertIn("build: ./platform/runtime/ollama", (ROOT/"compose.yaml").read_text())
+        refs.extend(re.findall(r"^FROM (\S+)", (ROOT/"platform/runtime/ollama/Dockerfile").read_text(), re.M))
         pins = {}
         for ref in refs:
             self.assertRegex(ref, r"^[a-z0-9/.:_-]+@sha256:[0-9a-f]{64}$")

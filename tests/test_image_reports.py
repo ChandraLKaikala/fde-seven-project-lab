@@ -41,3 +41,18 @@ class DatabaseReports(unittest.TestCase):
                                                        "InstalledVersion": "3.15.3", "VulnerabilityID": "test"}])]):
                 with self.assertRaisesRegex(ValueError, "js-yaml"):
                     check("mongo", {"Results": [self.os, self.helper, *extra]})
+
+class OllamaReport(unittest.TestCase):
+    def test_shadow_pair_required_at_patched_versions(self):
+        def report(*packages):
+            return {"Results":[{"Class":"os-pkgs", "Type":"ubuntu","Target":"Ubuntu",
+                "Packages":[{"Name":p,"Version":"1:4.13+dfsg1-4ubuntu3.4"} for p in packages]}]}
+        with redirect_stdout(StringIO()):
+            check("ollama",report("login","passwd"))
+            for names in (("login",),("passwd",),("other",)):
+                with self.assertRaises(ValueError):
+                    check("ollama",report(*names))
+            vulnerable=report("login","passwd")
+            vulnerable["Results"][0]["Vulnerabilities"]=[{"Severity":"HIGH","VulnerabilityID":"CVE-2026-150246","PkgName":"login","InstalledVersion":"1:4.13+dfsg1-4ubuntu3.2"}]
+            with self.assertRaises(ValueError):
+                check("ollama",vulnerable)

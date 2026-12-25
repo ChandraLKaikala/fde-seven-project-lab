@@ -42,12 +42,16 @@ The [upstream image scan](https://github.com/ChandraLKaikala/fde-seven-project-l
 From the repository root, run the following with Docker Compose and Python 3.
 
 ```sh
-docker compose -f compose.yaml -f compose.pgvector.yaml build --no-cache postgres mongo vector-db
-docker compose -f compose.yaml -f compose.pgvector.yaml up -d --wait postgres mongo vector-db
+docker compose -f compose.yaml -f compose.pgvector.yaml build --no-cache postgres mongo vector-db ollama
+docker compose -f compose.yaml -f compose.pgvector.yaml up -d --wait postgres mongo vector-db ollama
 bash scripts/audit-compose.sh --running
 ```
 
 Workbench integration runs this audit after the service and pgvector checks. It exports the exact images by running container image ID, one at a time, without exporting database volumes. The scanner receives a read-only tarball and an ephemeral cache. Missing inventories, incorrect helper versions, scanner errors and critical runtime findings fail the check. All high and critical findings are printed, including unfixed OS issues. The separate upstream scan continues to show the original base images and Ollama.
+
+### Ollama runtime
+
+Rebuild the local Ollama service to apply the Ubuntu Noble login and passwd updates for CVE-2026-150246. The Dockerfile checks both package versions with dpkg. CI tests real model calls and checks the running image inventory for both packages and zero high or critical findings. Keep the existing model volume and never use the original upstream scan as evidence for the patched service.
 
 ### pgvector storage
 

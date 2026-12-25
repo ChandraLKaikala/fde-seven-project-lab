@@ -5,6 +5,7 @@ import sys
 
 
 def check(service, report):
+    shadow = set()
     totals = Counter()
     os_scanned = helper_scanned = False
     helper_critical = False
@@ -15,6 +16,8 @@ def check(service, report):
         helper = target == "usr/local/bin/gosu" and result["Type"] == "gobinary"
         if result.get("Packages"):
             os_scanned |= result["Class"] == "os-pkgs"
+            if result["Class"] == "os-pkgs" and result["Type"] == "ubuntu":
+                shadow.update(pkg["Name"] for pkg in result["Packages"] if pkg.get("Version"))
             helper_scanned |= helper
             yaml_versions.update(pkg["Version"] for pkg in result["Packages"] if pkg["Name"] == "js-yaml")
         for issue in result.get("Vulnerabilities", []):
@@ -26,6 +29,10 @@ def check(service, report):
             yaml_finding |= issue["PkgName"] == "js-yaml"
             helper_critical |= helper and severity == "CRITICAL"
     print(f"{service} HIGH={totals['HIGH']} CRITICAL={totals['CRITICAL']}")
+    if service == "ollama":
+        if not {"login", "passwd"} <= shadow or totals["HIGH"] or totals["CRITICAL"]:
+            raise ValueError("Incomplete or vulnerable Ollama image")
+        return
     if not os_scanned or not helper_scanned:
         raise ValueError("Missing OS or gosu package inventory")
     if helper_critical:

@@ -6,6 +6,7 @@ scanner=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa
 compose=(docker compose -f compose.yaml -f compose.pgvector.yaml)
 # Keep the retired Debian base in the comparison report during migration.
 images=$({ echo 'pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30'
+           awk '$1 == "FROM" {print $2}' platform/runtime/ollama/Dockerfile
            "${compose[@]}" config --images
            awk '$1 == "FROM" && $4 ~ /^db-/ { print $2 }' platform/runtime/database/Dockerfile
          } |
@@ -20,11 +21,16 @@ trap 'rm -rf -- "$cache"' EXIT
 if [[ "${1:-}" == --running ]]; then
   mkdir "$cache/scanner"
   failed=0
-  for service in postgres mongo vector-db; do
+  for service in postgres mongo vector-db ollama; do
     cid=$("${compose[@]}" ps -q "$service")
     image=$(docker inspect --format '{{.Image}}' "$cid")
     echo "Auditing $service $image"
-    docker exec "$cid" gosu --version | grep -F '1.20 (go1.27.5 '
+    if [[ "$service" == ollama ]]; then
+      docker exec "$cid" ollama --version
+      docker exec "$cid" dpkg-query -W login passwd
+    else
+      docker exec "$cid" gosu --version | grep -F '1.20 (go1.27.5 '
+    fi
     if [[ "$service" == mongo ]]; then
       # Exercise the same bundle and load() path as the Mongo entrypoint.
       docker exec --user mongodb -e HOME=/tmp "$cid" mongosh --norc --nodb --quiet --eval '
