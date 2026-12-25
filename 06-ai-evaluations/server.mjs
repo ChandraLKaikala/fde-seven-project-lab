@@ -4,14 +4,34 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {dataset,task,scorers} from './changelog.mjs';
+import {dataset,task,scorers,validRun,validFeedback} from './changelog.mjs';
 import {llmTask} from './llm-task.mjs';
 import {repositoryEvidence} from './github-changelog.mjs';
 const DATA=process.env.EVAL_DATA_DIR||'./data';
 await fs.mkdir(DATA,{recursive:true});
 let busy=false;
 const send=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
-async function read(req){let size=0,parts=[];for await(const b of req){size+=b.length;if(size>100000)throw Error('Request too large');parts.push(b)}return JSON.parse(Buffer.concat(parts).toString()||'{}')}
+class RequestError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+async function read(req) {
+  let size = 0;
+  const parts = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 100000) throw new RequestError(413, 'Request too large');
+    parts.push(chunk);
+  }
+  let body;
+  try {
+    body = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(Buffer.concat(parts)));
+  } catch {
+    throw new RequestError(400, 'Malformed JSON');
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new RequestError(422, 'Expected a JSON object');
+  return body;
+}
 async function lines(name){try{return (await fs.readFile(path.join(DATA,name),'utf8')).split('\n').filter(Boolean).map(JSON.parse)}catch(e){if(e.code==='ENOENT')return [];throw e}}
 async function append(name,item){await fs.appendFile(path.join(DATA,name),JSON.stringify(item)+'\n')}
 // One writer per local evaluation service. Rebuild the count on restart
@@ -29,17 +49,17 @@ try {
   if (err.code !== 'ENOENT') throw err;
 }
 const srv=http.createServer(async(req,res)=>{
- const url=new URL(req.url,'http://localhost');
  try{
+ let url;
+ try {url=new URL(req.url,'http://localhost')} catch {throw new RequestError(400,'Invalid URL')}
  if(req.method==='GET'&&url.pathname==='/health')return send(res,200,{status:'ok'});
  if(req.method==='GET'&&url.pathname==='/activity')return send(res,200,{count:completed});
  if(req.method==='GET'&&url.pathname==='/dataset')return send(res,200,dataset);
  if(req.method==='GET'&&url.pathname==='/runs')return send(res,200,(await lines('runs.jsonl')).reverse().slice(0,100));
  if(req.method==='GET'&&url.pathname==='/feedback')return send(res,200,(await lines('feedback.jsonl')).reverse().slice(0,100));
  if(req.method==='POST'&&url.pathname==='/run'){
-   const body=await read(req);if(!['reference','llm','regression'].includes(body.mode))return send(res,422,{error:'Choose reference, llm or regression'});
+   const body=await read(req);if(!validRun(body))return send(res,422,{error:'Invalid experiment mode, variant or repository'});
    const variant=body.variant||'structured';
-   if(!['structured','compact'].includes(variant))return send(res,422,{error:'Unknown prompt variant'});
    if(busy)return send(res,409,{error:'Evaluation already running'});
    busy=true;
    try{
@@ -59,11 +79,14 @@ const srv=http.createServer(async(req,res)=>{
  }
  if(req.method==='POST'&&url.pathname==='/feedback'){
    const b=await read(req);const runs=await lines('runs.jsonl');const run=runs.find(r=>r.id===b.run_id);
-   if(!run||!run.results.some(c=>c.case_id===b.case_id)||!['pass','fail'].includes(b.rating)||typeof b.reason!=='string'||b.reason.trim().length<3)return send(res,422,{error:'Valid run, case, rating and reason required'});
-   const entry={id:randomUUID(),run_id:b.run_id,case_id:b.case_id,rating:b.rating,reason:b.reason.slice(0,2000),timestamp:new Date().toISOString()};
+   if(!validFeedback(b,run))return send(res,422,{error:'Valid run, case, rating and reason required'});
+   const entry={id:randomUUID(),run_id:b.run_id,case_id:b.case_id,rating:b.rating,reason:b.reason.trim(),timestamp:new Date().toISOString()};
    await append('feedback.jsonl',entry);return send(res,201,entry);
  }
  return send(res,404,{error:'Not found'});
- }catch(e){console.error(e.message);return send(res,503,{error:'Unable to complete experiment. If using local LLM, check Ollama.'})}
+  }catch(e){
+   if(e instanceof RequestError)return send(res,e.status,{error:e.message});
+   return send(res,503,{error:'Unable to complete experiment. If using local LLM, check Ollama.'})}
 });
-srv.listen(Number(process.env.PORT||8006),'0.0.0.0');
+export default srv;
+srv.listen(Number(process.env.PORT||8006),process.env.EVAL_BIND||'0.0.0.0');

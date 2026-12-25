@@ -24,3 +24,31 @@ export function scorers({input,output}){
          completeness:input.length?matched.size/input.length:Number(lines.length===0),
          formatting:lines.length?formatted/lines.length:Number(input.length===0)};
 }
+
+// Keep the browser-local and HTTP experiment contracts identical.
+export function validRun(body) {
+  return ['reference','llm','regression'].includes(body.mode)
+    && (body.variant === undefined || ['structured','compact'].includes(body.variant))
+    && (body.repository === undefined || (typeof body.repository === 'string'
+      && body.repository.trim().length > 0 && body.repository.length <= 256));
+}
+
+export function validFeedback(body, run) {
+  return run?.id === body.run_id && run?.results.some(c => c.case_id === body.case_id)
+    && ['pass','fail'].includes(body.rating) && typeof body.reason === 'string'
+    && body.reason.trim().length >= 3 && body.reason.length <= 2000;
+}
+
+// Only numeric evidence belongs in the optional warehouse reconciliation.
+export function scoreReport(run) {
+  function scores({accuracy, completeness, formatting}) {
+    if (![accuracy, completeness, formatting].every(n => Number.isFinite(n) && n >= 0 && n <= 1))
+      throw Error('Invalid evaluation scores');
+    return {accuracy, completeness, formatting};
+  }
+  const results = run.results.map(({case_id, scores: values}, i) => {
+    if (case_id !== i + 1) throw Error('Invalid evaluation case sequence');
+    return {id:case_id, scores:scores(values)};
+  });
+  return {cases:results.length, averages:scores(run.averages), results};
+}

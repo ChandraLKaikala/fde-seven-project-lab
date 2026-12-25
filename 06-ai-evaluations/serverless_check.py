@@ -23,38 +23,69 @@ class NoRedirect(HTTPRedirectHandler):
         raise ValueError("Warehouse redirects are disabled")
 
 
+def read_json(stream, limit):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate JSON key")
+        return obj
+
+    raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("JSON document too large")
+    return json.loads(raw, object_pairs_hook=unique)
+
+
 def prepare(report):
-    rows = report["results"]
+    if not isinstance(report, dict) or not isinstance(report.get("averages"), dict):
+        raise ValueError("Expected an evaluation report with averages")
+    rows = report.get("results")
     if (not isinstance(rows, list) or not 1 <= len(rows) <= 100
-            or type(report["cases"]) is not int or report["cases"] != len(rows)):
+            or type(report.get("cases")) is not int or report["cases"] != len(rows)):
         raise ValueError("Expected 1–100 evaluation cases")
     payload = []
     for index, row in enumerate(rows, 1):
-        if type(row["id"]) is not int or row["id"] != index:
+        if (not isinstance(row, dict) or type(row.get("id")) is not int
+                or row["id"] != index or not isinstance(row.get("scores"), dict)):
             raise ValueError("Missing, duplicated or reordered case")
-        scores = {key: row["scores"][key] for key in METRICS}
+        scores = {key: row["scores"].get(key) for key in METRICS}
         if any(type(v) not in (int, float) or not 0 <= v <= 1 for v in scores.values()):
             raise ValueError("Expected finite scores from zero to one")
         payload.append(scores)
+    for key in METRICS:
+        claimed = report["averages"].get(key)
+        expected = math.fsum(row[key] for row in payload) / len(payload)
+        if (type(claimed) not in (int, float) or not 0 <= claimed <= 1
+                or not math.isclose(claimed, expected, rel_tol=0, abs_tol=1e-12)):
+            raise ValueError("Invalid local average")
     return payload
 
 
 def verify(report, response):
     rows = prepare(report)
-    if response["status"]["state"] != "SUCCEEDED":
+    if not isinstance(response, dict):
+        raise ValueError("Expected warehouse response")
+    status, manifest, result = (response.get(key) for key in ("status", "manifest", "result"))
+    if not isinstance(status, dict) or status.get("state") != "SUCCEEDED":
         raise ValueError("Warehouse check did not finish successfully")
-    if response["manifest"].get("truncated") or response["manifest"]["total_row_count"] != 1:
+    if (not isinstance(manifest, dict) or manifest.get("truncated", False) is not False
+            or type(manifest.get("total_row_count")) is not int or manifest["total_row_count"] != 1
+            or not isinstance(result, dict) or result.get("next_chunk_link")):
         raise ValueError("Incomplete aggregate")
-    (summary,) = response["result"]["data_array"]
+    table = result.get("data_array")
+    if (not isinstance(table, list) or len(table) != 1 or not isinstance(table[0], list)
+            or len(table[0]) != 5 or not all(isinstance(v, str) for v in table[0])):
+        raise ValueError("Expected one five-column JSON_ARRAY row")
+    summary = table[0]
     rejected = sum(min(row.values()) < 1 for row in rows)
-    if len(summary) != 5 or summary[0] != str(len(rows)) or summary[-1] != str(rejected):
+    if summary[0] != str(len(rows)) or summary[-1] != str(rejected):
         raise ValueError("Evaluation counts differ")
     for i, key in enumerate(METRICS, 1):
-        expected = sum(r[key] for r in rows) / len(rows)
-        claimed = report["averages"][key]
-        if type(claimed) not in (int, float) or not all(
-                math.isclose(x, expected, rel_tol=0, abs_tol=1e-12)
-                for x in (claimed, float(summary[i]))):
+        expected = math.fsum(r[key] for r in rows) / len(rows)
+        if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?", summary[i]):
+            raise ValueError("Invalid warehouse number")
+        observed = float(summary[i])
+        if not 0 <= observed <= 1 or not math.isclose(observed, expected, rel_tol=0, abs_tol=1e-12):
             raise ValueError("Evaluation averages differ")
     return {"cases": len(rows), "below_target": rejected}
 
@@ -63,9 +94,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     path = parser.parse_args().report
-    if path.stat().st_size > 2_000_000:
-        raise ValueError("Report too large")
-    report = json.loads(path.read_bytes())
+    with path.open("rb") as stream:
+        report = read_json(stream, 2_000_000)
+    scores = prepare(report)
     host = os.environ["DATABRICKS_HOST"].rstrip("/")
     warehouse = os.environ["DATABRICKS_WAREHOUSE_ID"]
     if not re.fullmatch(r"https://dbc-[a-z0-9-]+[.]cloud[.]databricks[.]com", host):
@@ -74,12 +105,15 @@ def main():
         raise ValueError("Expected a warehouse ID")
     body = {"warehouse_id": warehouse, "statement": SQL, "wait_timeout": "20s",
             "on_wait_timeout": "CANCEL", "row_limit": 2,
-            "parameters": [{"name": "scores", "value": json.dumps(prepare(report))}]}
+            "parameters": [{"name": "scores", "value": json.dumps(scores, allow_nan=False)}]}
+    token = os.environ["DATABRICKS_TOKEN"]
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
+        raise ValueError("Invalid access configuration")
     req = Request(host + "/api/2.0/sql/statements", data=json.dumps(body).encode(),
-                  headers={"Authorization": "Bearer " + os.environ["DATABRICKS_TOKEN"],
+                  headers={"Authorization": "Bearer " + token,
                            "Content-Type": "application/json"})
     with build_opener(NoRedirect()).open(req, timeout=30) as response:
-        summary = verify(report, json.loads(response.read(65537)))
+        summary = verify(report, read_json(response, 65536))
     print(json.dumps(summary))
     return int(summary["below_target"] > 0)
 
@@ -87,5 +121,5 @@ def main():
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (ValueError, TypeError, KeyError, OSError, OverflowError):
+    except (ValueError, TypeError, KeyError, OSError, OverflowError, RecursionError):
         raise SystemExit("Unable to reconcile report. Check report, access and warehouse status.") from None

@@ -8,3 +8,11 @@ The workbench accepts a public GitHub repository and uses up to 12 actual commit
 ### Optional Databricks Free Edition verification
 
 Run `node run.mjs` here. With the trusted AWS workspace host, token and existing serverless SQL warehouse ID supplied through `DATABRICKS_HOST`, `DATABRICKS_TOKEN` and `DATABRICKS_WAREHOUSE_ID`, run `python serverless_check.py eval-report.json`. Only numeric scores leave the machine. One read-only SQL statement independently calculates counts, averages and cases below target for up to 100 cases. It consumes warehouse quota, creates no resources and exits nonzero for a regression or unavailable evidence. This verifies aggregation, not whether an LLM answer is factually correct. The Docker services still run separately.
+
+For a saved browser or Docker experiment, open **AI evaluations**, select a run and click **Download numeric scores**. The file contains the case count, sequential IDs, per-case scores and averages. It omits source commits, generated output, feedback and credentials. Use `python serverless_check.py /path/to/eval-scores.json` with the same warehouse settings. Downloading the file runs no warehouse query.
+
+The checker validates case order, score ranges and reported averages locally before submitting SQL. Duplicate JSON fields, inconsistent averages, malformed or truncated warehouse results and discrepancies fail verification. A valid report with any score below one returns a nonzero exit code and the count below target.
+
+### Experiment input handling
+
+The HTTP service accepts UTF-8 JSON objects up to 100,000 bytes. It returns 400 for malformed JSON, 413 for oversized requests and 422 for invalid fields. Choose `reference`, `llm` or `regression` and optionally `structured` or `compact`. Omit the repository for the built-in benchmark. Feedback requires a saved run and case, a pass/fail rating and a 3–2,000 character reason. Invalid requests leave history unchanged. Incomplete GitHub commit evidence fails the experiment. An explicitly empty comparison remains a valid no-changes case.
