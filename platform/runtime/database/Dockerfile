@@ -10,7 +10,14 @@ RUN tar -xzf /tmp/gosu.tar.gz --strip-components=1 \
 FROM mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208 AS db-mongo
 COPY --from=helper /out/gosu /usr/local/bin/gosu
 ENV GOSU_VERSION=1.20
-RUN test "$(gosu mongodb id -u)" = "$(id -u mongodb)"
+# Match docker-library/mongo's standalone bundle and /js-yaml.js symlink.
+ENV JSYAML_VERSION=3.15.3 \
+    JSYAML_CHECKSUM=2935a6dadf0f418f6a681db130799079688b368a2e568ca44fcb55f11c8bd5af
+ADD --checksum=sha256:2935a6dadf0f418f6a681db130799079688b368a2e568ca44fcb55f11c8bd5af https://registry.npmjs.org/js-yaml/-/js-yaml-3.15.3.tgz /tmp/js-yaml.tgz
+RUN test "$(gosu mongodb id -u)" = "$(id -u mongodb)" \
+ && tar -xzf /tmp/js-yaml.tgz --strip-components=1 -C /opt/js-yaml package/dist/js-yaml.js package/package.json \
+ && rm /tmp/js-yaml.tgz \
+ && test "$(readlink -f /js-yaml.js)" = /opt/js-yaml/dist/js-yaml.js
 
 FROM postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93 AS db-postgres
 COPY --from=helper /out/gosu /usr/local/bin/gosu

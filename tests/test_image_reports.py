@@ -30,3 +30,14 @@ class DatabaseReports(unittest.TestCase):
         for results in ([], [self.os], [self.helper], [self.os, dict(self.helper, Packages=[])]):
             with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "inventory"):
                 check("mongo", {"Results": results})
+
+    def test_mongo_requires_the_patched_bundle(self):
+        yaml = {"Class": "lang-pkgs", "Target": "Node.js", "Type": "node-pkg",
+                "Packages": [{"Name": "js-yaml", "Version": "3.15.3"}]}
+        with redirect_stdout(StringIO()):
+            check("mongo", {"Results": [self.os, self.helper, yaml]})
+            for extra in ([], [dict(yaml, Packages=[{"Name": "js-yaml", "Version": "3.13.1"}])],
+                          [dict(yaml, Vulnerabilities=[{"PkgName": "js-yaml", "Severity": "HIGH",
+                                                       "InstalledVersion": "3.15.3", "VulnerabilityID": "test"}])]):
+                with self.assertRaisesRegex(ValueError, "js-yaml"):
+                    check("mongo", {"Results": [self.os, self.helper, *extra]})

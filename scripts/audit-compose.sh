@@ -23,6 +23,23 @@ if [[ "${1:-}" == --running ]]; then
     image=$(docker inspect --format '{{.Image}}' "$cid")
     echo "Auditing $service $image"
     docker exec "$cid" gosu --version | grep -F '1.20 (go1.27.5 '
+    if [[ "$service" == mongo ]]; then
+      # Exercise the same bundle and load() path as the Mongo entrypoint.
+      docker exec --user mongodb -e HOME=/tmp "$cid" mongosh --norc --nodb --quiet --eval '
+        load("/js-yaml.js");
+        const config = jsyaml.load("net:\n  port: 27017\n  bindIp: 127.0.0.1\n");
+        if (config.net.port !== 27017 || config.net.bindIp !== "127.0.0.1") {
+          throw new Error("Unexpected MongoDB YAML parse result");
+        }
+        print(JSON.stringify(config));
+      '
+      docker exec "$cid" sh -ec '
+        dpkg-query -W mongodb-database-tools
+        for tool in bsondump mongodump mongoexport mongofiles mongoimport mongorestore mongostat mongotop; do
+          "$tool" --version
+        done
+      '
+    fi
     docker image save "$image" > "$cache/image.tar"
     docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
       --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$cache/scanner:/cache" \
