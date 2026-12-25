@@ -18,3 +18,14 @@ test('fallback when repository has no published release',async()=>{
  const result=await repositoryEvidence('demo/proj',{fetcher});
  assert.deepEqual(result.input,[]);assert.match(result.source,/no published release/);
 });
+
+test('malformed GitHub responses cannot become perfect empty benchmarks',async()=>{
+ const response=data=>({ok:true,json:async()=>data});
+ for(const data of [{total_commits:2,commits:[]},{total_commits:1,commits:[{}]},
+                    {total_commits:'1',commits:[]},{total_commits:0,commits:[{}]}]){
+  const fetcher=async url=>response(url.endsWith('/releases/latest')?{tag_name:'v1'}:data);
+  await assert.rejects(repositoryEvidence('demo/repo',{fetcher}),/GitHub/);
+ }
+ await assert.rejects(repositoryEvidence('demo/repo',{maxCommits:999}),/12 commits/);
+ assert.throws(()=>parseRepository(['demo/repo']));
+});

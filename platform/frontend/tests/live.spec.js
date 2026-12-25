@@ -37,3 +37,17 @@ test('slow browser evaluation cannot overwrite newer workspace data',async({page
   expect(saved.tasks[0].title).toBe('Keep me');
   expect(saved.runs).toBeUndefined();
 });
+
+test('experiment export contains only numeric case evidence',async({page})=>{
+  const url=process.env.FDE_TEST_URL||'http://127.0.0.1:4173/';
+  await page.goto(url+'#eval');
+  await page.getByRole('button',{name:'Run evaluation'}).click();
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Download numeric scores'}).click();
+  const download=await downloadPromise;
+  const stream=await download.createReadStream();
+  let body='';
+  for await(const chunk of stream)body+=chunk;
+  const scores={accuracy:1, completeness:1, formatting:1};
+  expect(JSON.parse(body)).toEqual({cases:5,averages:scores,results:[1,2,3,4,5].map(id=>({id,scores}))});
+});

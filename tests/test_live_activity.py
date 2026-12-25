@@ -80,3 +80,50 @@ class ServerlessReport(unittest.TestCase):
         for value in (True, float("nan"), -1, 1.01):
             with self.assertRaises(ValueError):
                 api.prepare(dict(report, results=[dict(case, scores=dict(scores,accuracy=value))]))
+
+    def test_warehouse_rejects_malformed_or_partial_responses(self):
+        from io import BytesIO
+        api = service("score_shapes", "06-ai-evaluations/serverless_check.py")
+        scores = dict(accuracy=1, completeness=1, formatting=1)
+        report = dict(results=[dict(id=1,scores=scores)],cases=1,averages=scores)
+        good = dict(status={"state":"SUCCEEDED"},manifest={"total_row_count":1},
+                    result={"data_array":[["1","1.0","1","1","0"]]})
+        self.assertEqual(api.verify(report,good),{"cases":1,"below_target":0})
+        for bad in [dict(manifest={"total_row_count":True}),dict(manifest={"total_row_count":1,"truncated":True}),
+                    dict(result={"data_array":["11110"]}), dict(result={"data_array":[["1",True,"1","1","0"]]}),
+                    dict(result={"data_array":[["1","NaN","1","1","0"]]}),dict(result={}),
+                    dict(status={"state":"PENDING"}),dict(result={"data_array":good["result"]["data_array"]*2})]:
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                api.verify(report,{**good,**bad})
+        with self.assertRaises(ValueError):
+            api.read_json(BytesIO(b'{"cases":1,"cases":2}'),200)
+        with self.assertRaises(ValueError):
+            api.read_json(BytesIO(b'{}  '),2)
+
+    def test_invalid_local_averages_cost_no_query_and_valid_request_excludes_content(self):
+        import json
+        import os
+        from io import BytesIO
+        from unittest.mock import patch
+        api = service("score_request", "06-ai-evaluations/serverless_check.py")
+        scores = dict(accuracy=1, completeness=1, formatting=1)
+        report = dict(results=[dict(id=1,scores=scores,output="sensitive text")],cases=1,averages=scores)
+        good = dict(status={"state":"SUCCEEDED"},manifest={"total_row_count":1},
+                    result={"data_array":[["1","1.0","1","1","0"]]})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api,'build_opener') as opener, patch.dict(
+            os.environ,DATABRICKS_HOST="https://dbc-example.cloud.databricks.com",
+            DATABRICKS_WAREHOUSE_ID="0"*16,DATABRICKS_TOKEN="test-only"
+        ):
+            path = Path(tmp)/"scores.json"
+            with patch.object(sys,"argv",["serverless_check.py",str(path)]):
+                for wrong in [False,0,None,1.01,"1"]:
+                    path.write_text(json.dumps(dict(report,averages=dict(scores,accuracy=wrong))))
+                    with self.assertRaises(ValueError):
+                        api.main()
+                opener.assert_not_called()
+                path.write_text(json.dumps(report))
+                opener.return_value.open.return_value=BytesIO(json.dumps(good).encode())
+                self.assertEqual(api.main(),0)
+                req=opener.return_value.open.call_args.args[0]
+                self.assertNotIn(b"sensitive text",req.data)
+                self.assertEqual(json.loads(json.loads(req.data)["parameters"][0]["value"]),[scores])

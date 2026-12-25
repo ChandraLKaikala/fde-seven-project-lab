@@ -4,7 +4,7 @@
  * Browser storage does not provide enterprise security or server isolation.
  */
 import policies from '../../../04-enterprise-rag/policies.json';
-import {dataset,task,scorers} from '../../../06-ai-evaluations/changelog.mjs';
+import {dataset,task,scorers,validRun,validFeedback} from '../../../06-ai-evaluations/changelog.mjs';
 import {repositoryEvidence} from '../../../06-ai-evaluations/github-changelog.mjs';
 
 const key='fde-workbench-v1';
@@ -240,8 +240,9 @@ export async function browserApi(path,opts={}){
  if(module==='eval'){
   if(resource==='runs')return [...list('runs')].reverse();
   if(resource==='feedback'&&method==='GET')return [...list('feedback')].reverse();
-  if(resource==='feedback'&&method==='POST'){const run=item(list('runs'),b.run_id);if(!run.results.some(c=>c.case_id===b.case_id)||!requireText(b.reason))err('Review a valid case with reason');return insert('feedback',{...b,timestamp:date()})}
+  if(resource==='feedback'&&method==='POST'){const run=item(list('runs'),b.run_id);if(!validFeedback(b,run))err('Review a valid case with reason');return insert('feedback',{run_id:b.run_id,case_id:b.case_id,rating:b.rating,reason:b.reason.trim(),timestamp:date()})}
   if(resource==='run'){
+   if(!validRun(b))err('Invalid experiment mode, variant or repository');
    const results=[],variant=b.variant||'structured';
    const evidence=b.repository?await repositoryEvidence(b.repository):null;
    const cases=evidence?[{input:evidence.input,expected:evidence.expected}]:dataset;
