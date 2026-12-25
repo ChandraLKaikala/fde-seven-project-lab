@@ -9,7 +9,7 @@ import {repositoryEvidence} from '../../../06-ai-evaluations/github-changelog.mj
 
 const key='fde-workbench-v1';
 function db(){return JSON.parse(localStorage.getItem(key)||'{}')}
-function save(s){localStorage.setItem(key,JSON.stringify(s))}
+
 function collection(s,n){return s[n]??=([])}
 const id=()=>crypto.randomUUID(),date=()=>new Date().toISOString();
 function err(msg){throw Error(msg)}
@@ -102,8 +102,21 @@ function quoteAnswer(q,sources){
 const cities={amsterdam:{activities:['Canal walk','Museum district','Vondelpark'],daily:85},lisbon:{activities:['Alfama walk','Belém visit','Riverfront'],daily:65},berlin:{activities:['Museum Island','Tiergarten','East Side Gallery'],daily:75}};
 export async function browserApi(path,opts={}){
  const method=opts.method||'GET',b=opts.body||{},h=opts.headers||{},u=new URL(path,'https://local.invalid/'),parts=u.pathname.split('/').filter(Boolean),[module,resource,pk,action]=parts;
- const s=db(),list=n=>collection(s,n),insert=(n,v)=>{const row={id:id(),...v};list(n).push(row);save(s);return row};
+ // A model, upload or API call can finish after a different tab saved data.
+ // Reject a stale snapshot instead of replacing newer records.
+ const before=localStorage.getItem(key);
+ function save(s){
+   if(localStorage.getItem(key)!==before)err('Workspace changed during this operation. Refresh and retry.');
+   localStorage.setItem(key,JSON.stringify(s));
+ }
+ const s=JSON.parse(before||'{}'),list=n=>collection(s,n),insert=(n,v)=>{const row={id:id(),...v};list(n).push(row);save(s);return row};
  if(resource==='health')return {status:'ok',mode:'browser'};
+ if(method==='GET'){
+  if(path==='discovery/activity')return {count:list('requirements').length};
+  if(path==='review/activity')return {count:list('reviews').filter(r=>['pending','correction_requested'].includes(r.status)).length};
+  if(path==='eval/activity')return {count:list('runs').length};
+  if(path==='deployment/api/activity')return {count:list('tasks').filter(t=>!t.done).length};
+ }
  if(module==='discovery'){
   if(resource==='workspace'||resource==='export')return {requirements:list('requirements'),interviews:list('interviews'),kpis:list('kpis'),risks:list('risks')};
   if(['requirements','risks'].includes(resource)&&method==='PUT'){const x=item(list(resource),pk);Object.assign(x,b,{id:pk});save(s);return x}

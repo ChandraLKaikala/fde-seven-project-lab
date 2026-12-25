@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test:public": "playwright test"
+    "test:public": "node live.test.js && playwright test"
   },
   "dependencies": {
     "react": "^19.0.0",

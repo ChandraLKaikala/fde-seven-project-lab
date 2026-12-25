@@ -1,3 +1,4 @@
+import {subscribe, metrics, activity} from './live.js';
 import React,{useState,useEffect,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
@@ -137,15 +138,18 @@ function Deployment(){
  return <><Head title="Production deployment" subtitle={PUBLIC?'Play and manage an original video catalog, and verify delivery tasks in this browser.':'Stream byte ranges from Go, store metadata in MongoDB and verify delivery tasks.'}/><Err w={w}/><MediaLibrary/><div className="metrics"><Metric label="Tasks" value={tasks.length}/><Metric label="Completed" value={tasks.filter(t=>t.done).length}/></div><Card title="Task board"><form className="compact-form" onSubmit={e=>{e.preventDefault();w.run(async()=>{await api('deployment/api/tasks',{method:'POST',body:{title}});A('');await load()})}}><Field label="New task" value={title} onChange={e=>A(e.target.value)} required maxLength={200}/><button disabled={w.busy}>Add task</button></form><div className="task-tools"><Field label="Search tasks" placeholder="Filter by title…" value={query} onChange={e=>Q(e.target.value)}/><Select label="Task status" options={['all','open','completed']} value={filter} onChange={e=>F(e.target.value)}/></div>{visible.length===0&&<Empty>No matching tasks.</Empty>}{visible.map(t=><div className="record" key={t.id}><strong className={t.done?'completed':''}>{t.title}</strong><button disabled={w.busy||t.done} onClick={()=>w.run(async()=>{await api('deployment/api/tasks/'+t.id,{method:'PATCH'});await load()})}>{t.done?'Completed':'Complete'}</button></div>)}</Card><Card title="Service topology"><div className="topology"><span>React portal</span><b>→</b><span>NGINX routing</span><b>→</b><span>Go API</span><b>→</b><span>MongoDB</span></div><p className="muted">The local stack starts every project via Docker Compose. GitHub Actions builds and smoke-tests services on each push.</p><a href="https://github.com/ChandraLKaikala/fde-seven-project-lab/actions">View CI/CD runs</a></Card></>
 }
 function Overview({go,health,refresh}){
- const [counts,C]=useState(null),[activityRevision,AR]=useState(0);
- useEffect(()=>{let active=true;Promise.allSettled([api('discovery/workspace'),api('review/reviews'),api('eval/runs'),api('deployment/api/tasks')]).then(r=>{
-   const value=i=>r[i].status==='fulfilled'?r[i].value:null;
-   if(active)C([{label:'Requirements',value:value(0)?.requirements?.length??'—',index:0},{label:'Review queue',value:value(1)?.filter(x=>x.status==='pending'||x.status==='correction_requested').length??'—',index:1},{label:'Evaluation runs',value:value(2)?.length??'—',index:5},{label:'Open tasks',value:value(3)?.filter(x=>!x.done).length??'—',index:6}])
- });return()=>{active=false}},[activityRevision]);
+ const [counts,C]=useState(metrics.map(m=>({...m,value:'—'}))),[activityRevision,AR]=useState(0);
+ const [checked,setChecked]=useState(null);
+ useEffect(()=>subscribe({
+   page:document, events:window, interval:PUBLIC?0:10000,
+   storageKey:PUBLIC?'fde-workbench-v1':null,
+   read:signal=>activity(api,signal),
+   publish:values=>{C(values);setChecked(new Date().toLocaleTimeString())}
+ }),[activityRevision]);
  const ok=health.filter(x=>x===true).length,known=health.some(x=>x!==null);
  return <div className="overview"><section className="overview-hero"><div><span className="hero-kicker">FDE ENGINEERING LAB</span><h1>Build. Validate. Ship.</h1><p>Seven practical projects, from customer discovery to production deployment. One workspace for the complete engineering lifecycle.</p><div className="hero-actions"><button onClick={()=>document.getElementById("delivery-case").scrollIntoView({behavior:"smooth",block:"start"})}>Run a delivery case <span aria-hidden="true">→</span></button><button className="secondary" onClick={()=>go(3)}>Try knowledge assistant</button></div></div><div className="hero-system"><div className="system-label"><span className={'dot '+(ok===7?'online':'')}/>{known?ok+' / 7 modules reachable':'Checking modules…'}</div><div className="system-grid" aria-hidden="true">{MODULES.map((x,i)=><span key={x.id} className={health[i]===true?'reachable':health[i]===false?'unavailable':''}>{x.icon}</span>)}</div><small>{PUBLIC?'Browser-local execution':'Full Docker backend'} · no paid API required</small><button className="text-button" onClick={()=>{refresh();AR(n=>n+1)}}>Refresh status ↻</button></div></section>
- <div className="overview-heading"><div><h2>Workspace activity</h2><p>Current records in your {PUBLIC?'browser':'local services'}. Select a metric to open its module.</p></div></div>
- <div className="overview-metrics">{(counts||[{label:'Requirements',value:'—',index:0},{label:'Review queue',value:'—',index:1},{label:'Evaluation runs',value:'—',index:5},{label:'Open tasks',value:'—',index:6}]).map(c=><button key={c.label} className="activity-metric" onClick={()=>go(c.index)}><span>{c.label}</span><strong>{c.value}</strong><small>Open module →</small></button>)}</div>
+ <div className="overview-heading"><div><h2>Workspace activity</h2><p>{PUBLIC?'Updates across tabs in this browser':'Checks local services every 10 seconds'}{checked&&' · Last checked '+checked}{checked&&counts.some(m=>m.value==='—')&&' · Some counts unavailable'}</p></div></div>
+ <div className="overview-metrics">{counts.map(c=><button key={c.label} className="activity-metric" onClick={()=>go(c.index)}><span>{c.label}</span><strong>{c.value}</strong><small>Open module →</small></button>)}</div>
  <DeliveryCase api={api} publicMode={PUBLIC} onProgress={()=>AR(n=>n+1)}/><div className="overview-heading"><div><h2>Project workspace</h2><p>Choose a module to work with its real data and operations.</p></div><span className="pill">7 projects</span></div>
  <div className="project-grid">{MODULES.map((m,i)=><button className="project-card" key={m.id} onClick={()=>go(i)}><div className="project-top"><span className={'project-icon tone-'+i}>{m.icon}</span><span className="project-group">{m.group}</span><span className="project-index" title={health[i]===true?"Reachable":health[i]===false?"Unavailable":"Checking"}><span className={"dot "+(health[i]===true?"online":health[i]===false?"offline":"")}/></span></div><h3>{m.title}</h3><p>{m.description}</p><div className="project-bottom"><span>{m.stack}</span><span className="project-arrow" aria-hidden="true">→</span></div></button>)}
  <section className="setup-panel"><div><h2>Run the full backend</h2><p>Use Docker Compose for FastAPI, PostgreSQL, LangGraph, Ollama, Go and MongoDB. The public mode runs entirely in your browser.</p></div><a className="button-link" href="https://github.com/ChandraLKaikala/fde-seven-project-lab#run-the-actual-seven-project-workbench" target="_blank" rel="noreferrer">Setup & source ↗</a></section></div></div>
@@ -155,8 +159,17 @@ function App(){
  const [tab,S]=useState(tabFromHash),[health,H]=useState(()=>MODULES.map(()=>null)),[theme,T]=useState(()=>{try{const fromUrl=new URL(location.href).searchParams.get('theme');if(fromUrl==='dark'||fromUrl==='light')return fromUrl;return (localStorage.getItem('fde-theme')||sessionStorage.getItem('fde-theme')||document.documentElement.dataset.theme)==='dark'?'dark':'light'}catch{return 'light'}}),[mobile,B]=useState(false),[search,Q]=useState(''),[palette,P]=useState(false);
  const dialog=useRef(null),field=useRef(null);
  const pages=[Discovery,Review,Integration,Knowledge,Agents,Evals,Deployment];const Page=pages[tab];
- async function refresh(){H(MODULES.map(()=>null));const result=await Promise.allSettled(MODULES.map(m=>api(m.id+'/health')));H(result.map(r=>r.status==='fulfilled'&&r.value?.status==='ok'))}
- useEffect(()=>{refresh();const change=()=>{S(tabFromHash());B(false);window.scrollTo(0,0)};window.addEventListener('hashchange',change);window.addEventListener('popstate',change);return()=>{window.removeEventListener('hashchange',change);window.removeEventListener('popstate',change)}},[]);
+ const [revision,bump]=useState(0);
+ function refresh(){bump(n=>n+1)}
+ useEffect(()=>subscribe({
+   page:document, events:window, interval:PUBLIC?0:30000,
+   read:async signal=>{
+     const result=await Promise.allSettled(MODULES.map(m=>api(m.id+'/health',{signal,cache:'no-store'})));
+     return result.map(r=>r.status==='fulfilled'&&r.value?.status==='ok');
+   },
+   publish:H
+ }),[revision]);
+ useEffect(()=>{const change=()=>{S(tabFromHash());B(false);window.scrollTo(0,0)};window.addEventListener('hashchange',change);window.addEventListener('popstate',change);return()=>{window.removeEventListener('hashchange',change);window.removeEventListener('popstate',change)}},[]);
  useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
  function toggleTheme(){const next=theme==='dark'?'light':'dark';try{localStorage.setItem('fde-theme',next)}catch{}try{sessionStorage.setItem('fde-theme',next)}catch{}const url=new URL(location.href);url.searchParams.set('theme',next);history.replaceState(history.state,'',url);document.documentElement.dataset.theme=next;T(next)}
  useEffect(()=>{const key=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();P(true)}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[]);
