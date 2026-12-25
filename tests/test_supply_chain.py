@@ -40,13 +40,30 @@ class SupplyChain(unittest.TestCase):
             self.assertLess(dockerfile.index("package-lock.json"), dockerfile.index("RUN npm ci"))
 
     def test_compose_uses_consistent_immutable_images(self):
+        context = ROOT/"platform/runtime/database"
+        spec = (context/"Dockerfile").read_text()
+        stages = {target: ref for ref, target in re.findall(r"^FROM (\S+) AS (\S+)$", spec, re.M)}
+        self.assertEqual(set(stages), {"helper", "db-mongo", "db-postgres", "db-vector"})
+        self.assertRegex(spec, r"ADD --checksum=sha256:[0-9a-f]{64} https://codeload.github.com/tianon/gosu/tar.gz/[0-9a-f]{40} ")
+        self.assertEqual(spec.count("COPY --from=helper /out/gosu /usr/local/bin/gosu"), 3)
+        refs = list(stages.values())
+        for path, targets in {
+            "compose.yaml": ["db-postgres", "db-mongo"],
+            "compose.pgvector.yaml": ["db-vector"],
+            "07-production-deployment/compose.yaml": ["db-mongo"],
+            "07-production-deployment/compose.dev.yaml": ["db-mongo"],
+        }.items():
+            source = ROOT/path
+            data = source.read_text()
+            refs.extend(re.findall(r"^\s+image:\s+(\S+)", data, re.M))
+            builds = re.findall(r"build: \{context: (\S+), target: (db-[\w-]+)\}", data)
+            self.assertCountEqual([target for _, target in builds], targets)
+            for directory, target in builds:
+                self.assertEqual((source.parent/directory).resolve(), context)
+                self.assertIn(target, stages)
         pins = {}
-        for path in ("compose.yaml", "compose.pgvector.yaml", "07-production-deployment/compose.yaml",
-                     "07-production-deployment/compose.dev.yaml"):
-            refs = re.findall(r"^\s+image:\s+(\S+)", (ROOT/path).read_text(), re.M)
-            self.assertTrue(refs)
-            for ref in refs:
-                self.assertRegex(ref, r"^[a-z0-9/.:_-]+@sha256:[0-9a-f]{64}$")
-                name = ref.split("@")[0].split(":")[0]
-                self.assertEqual(pins.setdefault(name, ref), ref)
-        self.assertTrue({"ollama/ollama", "mongo", "postgres", "pgvector/pgvector"} <= pins.keys())
+        for ref in refs:
+            self.assertRegex(ref, r"^[a-z0-9/.:_-]+@sha256:[0-9a-f]{64}$")
+            name = ref.split("@")[0].split(":")[0]
+            self.assertEqual(pins.setdefault(name, ref), ref)
+        self.assertTrue({"golang", "ollama/ollama", "mongo", "postgres", "pgvector/pgvector"} <= pins.keys())
