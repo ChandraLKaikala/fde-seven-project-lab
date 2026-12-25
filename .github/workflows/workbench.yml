@@ -37,7 +37,7 @@ jobs:
           node-version: "22"
       - run: cd platform/frontend && npm ci --ignore-scripts && npx playwright install --with-deps chromium
       - name: Verify connected case through actual browser and API gateway
-        run: cd platform/frontend && FDE_TEST_URL=http://127.0.0.1:8080/ npx playwright test tests/delivery.spec.js --grep "connected delivery case"
+        run: cd platform/frontend && FDE_TEST_URL=http://127.0.0.1:8080/ npx playwright test tests/delivery.spec.js --grep "connected delivery case|review reason survives delayed audit history"
       - run: |
           docker compose exec -T ollama ollama pull "$OLLAMA_MODEL"
           docker compose exec -T ollama ollama pull nomic-embed-text
