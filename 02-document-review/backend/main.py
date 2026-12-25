@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal, Annotated
 import pdfplumber
+import unicodedata
+from collections import Counter
 
 app = FastAPI(title="Northstar Document Review")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http://127.0.0.1:5173"], allow_methods=["GET","POST","PUT"],allow_headers=["Content-Type"])
@@ -29,15 +31,29 @@ def db():
     finally: conn.close()
 
 def extract(text):
-    def field(name):
-        m=re.search(r"(?im)^[^\S\r\n]*"+name+r"[^\S\r\n]*:([^\r\n]*)",text)
-        return (m.group(1).strip() or None) if m else None
-    kind="receipt" if re.search(r"(?im)^\s*(?:receipt|bon|quittung|reçu)\b",text) else "invoice" if re.search(r"(?im)^\s*(?:invoice|factuur|rechnung|facture)\b",text) else "unknown"
-    values={"type":kind,"vendor":field("(?:vendor|supplier|leverancier|lieferant|fournisseur)"),"document_number":field("(?:(?:invoice|receipt)(?: number| no| #)?|factuurnummer|rechnungsnummer|bonnummer|numéro de facture|numéro de reçu)"),"date":field("(?:date|datum)"),"currency":field("(?:currency|valuta|währung|devise)"),"net":field("(?:net|netto)"),"vat":field("(?:vat|tax|btw|mwst|tva)"),"total":field("(?:total|totaal|gesamt)"),"description":field("(?:description|omschrijving|beschreibung)")}
-    for k in ("net","vat","total"):
-        # Only unambiguous comma decimals are normalized; ambiguous grouping is reviewed.
-        if values[k] and re.fullmatch(r"\d+,\d{2}",values[k]):values[k]=values[k].replace(",",".")
-    return values
+    def field(name, money=False):
+        pattern = r"(?im)^[^\S\r\n]*(?:" + name + r")[^\S\r\n]*:([^\r\n]*)"
+        observed = set()
+        for match in re.finditer(pattern, text):
+            value = match[1].strip()
+            if money and re.fullmatch(r"[0-9]+,[0-9]{2}", value):
+                value = value.replace(",", ".")
+            observed.add(value)
+        # No first/last value wins when the source contradicts itself.
+        return (observed.pop() or None) if len(observed) == 1 else None
+
+    receipt = re.search(r"(?im)^[^\S\r\n]*(?:receipt|bon|quittung|reçu)\b",text)
+    invoice = re.search(r"(?im)^[^\S\r\n]*(?:invoice|factuur|rechnung|facture)\b",text)
+    kind = "unknown" if bool(receipt) == bool(invoice) else "receipt" if receipt else "invoice"
+    return {
+        "type":kind,
+        "vendor":field("vendor|supplier|leverancier|lieferant|fournisseur"),
+        "document_number":field("(?:invoice|receipt)(?: number| no| #)?|factuurnummer|rechnungsnummer|bonnummer|numéro de facture|numéro de reçu"),
+        "date":field("date|datum"),"currency":field("currency|valuta|währung|devise"),
+        "net":field("net|netto",money=True),"vat":field("vat|tax|btw|mwst|tva",money=True),
+        "total":field("total|totaal|gesamt",money=True),
+        "description":field("description|omschrijving|beschreibung")
+    }
 
 def validate(d):
     errors=[]
@@ -57,9 +73,32 @@ def validate(d):
         if vals[0]+vals[1]!=vals[2]: errors.append("Net + VAT does not equal total")
     except (InvalidOperation,TypeError,KeyError): errors.append("Amounts must be nonnegative decimal values with at most two fractional digits and 16 integer digits")
     desc=(d.get("description") or "").lower()
-    gl=next((code for term,code in [("cleaning","6100"),("schoonmaak","6100"),("reinigung","6100"),("nettoyage","6100"),("repair","6200"),("reparatie","6200"),("reparatur","6200"),("réparation","6200"),("office","6300"),("kantoor","6300"),("büro","6300"),("bureau","6300"),("travel","6400"),("reis","6400"),("reise","6400"),("voyage","6400")] if term in desc),None)
+    accounts={code for term,code in [("cleaning","6100"),("schoonmaak","6100"),("reinigung","6100"),("nettoyage","6100"),("repair","6200"),("reparatie","6200"),("reparatur","6200"),("réparation","6200"),("office","6300"),("kantoor","6300"),("büro","6300"),("bureau","6300"),("travel","6400"),("reis","6400"),("reise","6400"),("voyage","6400")] if term in desc}
+    gl = accounts.pop() if len(accounts) == 1 else None
     if not gl: errors.append("No GL suggestion; manual correction required")
     return errors,gl
+
+def identity(data):
+    # Keep punctuation and leading zeros; normalize casing, spacing and NFC only.
+    fields = tuple(unicodedata.normalize("NFC", " ".join((data.get(k) or "").split())).lower()
+                   for k in ("vendor", "document_number"))
+    return fields if all(fields) else None
+
+
+def active_conflict(conn, data, exclude=0):
+    key = identity(data)
+    if key is None:
+        return False
+    others = conn.execute("SELECT data FROM reviews WHERE status <> 'rejected' AND id <> ?", (exclude,))
+    return any(identity(json.loads(r["data"])) == key for r in others)
+
+
+def checked(data, duplicate):
+    errors, gl = validate(data)
+    if duplicate:
+        errors.append("Possible duplicate")
+    return {**data, "errors":errors, "gl_account":gl}
+
 
 def file_text(name,body):
     ext=Path(name).suffix.lower()
@@ -112,13 +151,9 @@ def create_review(text, extracted=None):
     else:
         d=extract(text)
     d["revision"] = 0
-    errors,gl=validate(d)
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
-        for row in c.execute("SELECT data FROM reviews"):
-            prev=json.loads(row["data"])
-            if d["vendor"] and d["document_number"] and (prev["vendor"],prev["document_number"])==(d["vendor"],d["document_number"]): errors.append("Possible duplicate");break
-        d.update(errors=errors,gl_account=gl)
+        d = checked(d, active_conflict(c, d))
         pk=c.execute("INSERT INTO reviews(data,status) VALUES(?,?)",(json.dumps(d),"pending")).lastrowid
     return dict(id=pk,status="pending",**d)
 
@@ -156,7 +191,16 @@ def activity():
 @app.get("/reviews")
 def reviews():
     with db() as c:
-        return [dict({"revision":0},id=r["id"],status=r["status"],**json.loads(r["data"])) for r in c.execute("SELECT * FROM reviews ORDER BY id DESC")]
+        rows = [{"revision":0, **json.loads(r["data"]), "id":r["id"], "status":r["status"]}
+                for r in c.execute("SELECT * FROM reviews ORDER BY id DESC")]
+    active = Counter(identity(row) for row in rows if row["status"] != "rejected")
+    for index, row in enumerate(rows):
+        if row["status"] in ("pending", "correction_requested"):
+            key = identity(row)
+            rows[index] = checked(row, key is not None and active[key] > 1)
+    return rows
+
+
 @app.post("/reviews/{pk}/decision")
 def decide(pk:ReviewID,decision:Decision):
     with db() as c:
@@ -166,7 +210,11 @@ def decide(pk:ReviewID,decision:Decision):
         if row["status"]!="pending": raise HTTPException(409,"Decision already final")
         data = json.loads(row["data"])
         data["revision"] = decision.next_revision(row)
-        if decision.action=="approved" and data["errors"]: raise HTTPException(409,"Resolve exceptions before approval")
+        if decision.action == "approved":
+            expected = checked(data, active_conflict(c, data, pk))
+            if expected["errors"] or data.get("gl_account") != expected["gl_account"]:
+                raise HTTPException(409, "Recheck invoice fields and active duplicates before approval")
+            data = expected
         c.execute("UPDATE reviews SET status=?, data=? WHERE id=?",(decision.action,json.dumps(data),pk))
         c.execute("INSERT INTO history(review_id,action,reason,timestamp) VALUES(?,?,?,?)",(pk,decision.action,decision.reason,datetime.now(timezone.utc).isoformat()))
         return {"id":pk,"status":decision.action,"revision":data["revision"]}
@@ -193,18 +241,13 @@ class Correction(ReviewChange):
 @app.put("/reviews/{pk}")
 def correct(pk:ReviewID,correction:Correction):
     d=correction.model_dump(exclude={"reason"})
-    errors,gl=validate(d)
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         row=c.execute("SELECT * FROM reviews WHERE id=?",(pk,)).fetchone()
         if not row:raise HTTPException(404,"Unknown review")
         if row["status"] not in ("pending","correction_requested"):raise HTTPException(409,"Final decisions cannot be edited")
         d["revision"] = correction.next_revision(row)
-        for r in c.execute("SELECT data FROM reviews WHERE id<>?",(pk,)):
-            prev=json.loads(r["data"])
-            if d["vendor"] and d["document_number"] and (prev.get("vendor"),prev.get("document_number"))==(d["vendor"],d["document_number"]):
-                errors.append("Possible duplicate");break
-        d.update(errors=errors,gl_account=gl)
+        d = checked(d, active_conflict(c, d, pk))
         c.execute("UPDATE reviews SET data=?,status='pending' WHERE id=?",(json.dumps(d),pk))
         c.execute("INSERT INTO history(review_id,action,reason,timestamp) VALUES(?,?,?,?)",(pk,"corrected",correction.reason,datetime.now(timezone.utc).isoformat()))
     return dict(id=pk,status="pending",**d)

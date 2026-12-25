@@ -114,3 +114,102 @@ class InvoiceIntegrity(unittest.TestCase):
         self.assertEqual(saved["status"],"pending")
         approval=dict(action="approved",reason="Validated",revision=saved["revision"])
         self.assertEqual(self.client.post(path+"/decision",json=approval).status_code,200)
+
+class ApprovalConflicts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        mod.DB = str(Path(tmp.name)/"reviews.db")
+        self.client = TestClient(mod.app)
+        self.addCleanup(self.client.close)
+
+    def submit(self, text=SAMPLE):
+        response = self.client.post("/reviews",json={"text":text})
+        self.assertEqual(response.status_code,201)
+        return response.json()
+
+    def decide(self, review, action="approved"):
+        return self.client.post(f"/reviews/{review['id']}/decision",json={
+            "action":action,"revision":review["revision"],"reason":"Checked original"})
+
+    def test_contradictory_source_cannot_pass(self):
+        for i,(extra,field) in enumerate([("Total: 322.00","total"),("Totaal: 44,00","total"),
+                                           ("Fournisseur: Other","vendor"),("Receipt number: Other","document_number")]):
+            with self.subTest(extra=extra):
+                row=self.submit(SAMPLE.replace("017",str(i))+"\n"+extra)
+                self.assertIsNone(row[field])
+                self.assertEqual(self.decide(row).status_code,409)
+
+    def test_repeated_evidence_and_unambiguous_corrections(self):
+        row=self.submit(SAMPLE+"\nTotaal: 121,00\nVendor: Tulip Office Supplies")
+        self.assertEqual(row["errors"],[])
+        conflict=self.submit(SAMPLE.replace("017","018")+"\nTotal: 999")
+        corrected=self.client.put(f"/reviews/{conflict['id']}",json=dict(conflict,total="121.00",reason="Matched original")).json()
+        self.assertEqual(self.decide(corrected).status_code,200)
+
+    def test_uncertain_kind_and_gl_require_correction(self):
+        ambiguous=self.submit(SAMPLE+"\nRECEIPT")
+        self.assertEqual(ambiguous["type"],"unknown")
+        self.assertEqual(self.decide(ambiguous).status_code,409)
+        multi=self.submit(SAMPLE.replace("017","018").replace("Office stationery","Office and travel"))
+        self.assertIsNone(multi["gl_account"])
+        self.assertEqual(self.decide(multi).status_code,409)
+
+    def test_normalized_duplicates_rechecked_at_approval_and_after_rejection(self):
+        first=self.submit()
+        duplicate=self.submit(SAMPLE.replace("Tulip Office Supplies","TULIP  OFFICE supplies").replace("INV-","inv-"))
+        self.assertIn("Possible duplicate",duplicate["errors"])
+        self.assertEqual(self.decide(first).status_code,409)
+        self.assertEqual(self.client.get("/reviews").json()[1]["errors"],["Possible duplicate"])
+        self.assertEqual(self.client.get(f"/reviews/{first['id']}/history").json(),[])
+        self.assertEqual(self.decide(duplicate,"rejected").status_code,200)
+        self.assertEqual(self.client.get("/reviews").json()[1]["errors"],[])
+        self.assertEqual(self.decide(first).status_code,200)
+        self.assertEqual(self.decide(self.submit()).status_code,409)
+
+    def test_resubmission_and_correction_recompute_conflicts(self):
+        failed=self.submit()
+        self.assertEqual(self.decide(failed,"rejected").status_code,200)
+        new=self.submit()
+        self.assertEqual(new["errors"],[])
+        second=self.submit(SAMPLE.replace("017","018"))
+        path=f"/reviews/{second['id']}"
+        conflict=self.client.put(path,json=dict(second,document_number=new["document_number"],reason="Verified number")).json()
+        self.assertIn("Possible duplicate", conflict["errors"])
+        self.assertEqual(self.decide(new).status_code,409)
+        fixed=self.client.put(path,json=dict(conflict,document_number="INV-019",reason="Resolved number")).json()
+        self.assertEqual(self.decide(fixed).status_code,200)
+        self.assertEqual(self.decide(new).status_code,200)
+
+    def test_original_approval_racing_a_correction_cannot_double_approve(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        first = self.submit()
+        second = self.submit(SAMPLE.replace("017","018"))
+        ready = Barrier(2)
+
+        def approve_first():
+            ready.wait(timeout=5)
+            return self.decide(first).status_code
+
+        def correct_second():
+            ready.wait(timeout=5)
+            changed = dict(second, document_number=first["document_number"],reason="Checked source")
+            return self.client.put(f"/reviews/{second['id']}",json=changed)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            result = pool.submit(approve_first)
+            revised = pool.submit(correct_second).result(timeout=10)
+            self.assertIn(result.result(timeout=10), (200,409))
+        self.assertEqual(revised.status_code,200)
+        self.assertIn("Possible duplicate",revised.json()["errors"])
+        self.assertEqual(self.decide(revised.json()).status_code,409)
+        self.assertLessEqual(sum(r["status"]=="approved" for r in self.client.get("/reviews").json()),1)
+
+    def test_normalization_preserves_distinct_numbers_and_zeroes(self):
+        row = self.submit(SAMPLE.replace("Tulip Office Supplies","Café Goods"))
+        duplicate = self.submit(SAMPLE.replace("Tulip Office Supplies","CAFE\u0301  GOODS"))
+        self.assertIn("Possible duplicate",duplicate["errors"])
+        for number in ("INV-2026-17","INV2026017"):
+            distinct = self.submit(SAMPLE.replace("Tulip Office Supplies","Café Goods").replace(row["document_number"],number))
+            self.assertEqual(distinct["errors"],[])

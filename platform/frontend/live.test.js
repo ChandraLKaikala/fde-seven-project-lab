@@ -76,3 +76,24 @@ test('legacy reviews start at revision zero and stale edits fail',()=>{
   for (const revision of [0,undefined,null,'1',true])
     assert.throws(()=>nextRevision({revision:1},{revision}),/Review changed/);
 });
+
+import {extract, checks, queue} from './src/invoice.js';
+const sample = 'INVOICE\nVendor: Café Goods\nInvoice number: A-001\nDate: 2026-01-10\nCurrency: EUR\nNet: 10\nVAT: 2\nTotal: 12.00\nDescription: Office stationery';
+
+test('invoice evidence must agree across repeated fields, aliases, kinds and GL mappings',()=>{
+  assert.deepEqual(checks(extract(sample+'\nTotaal: 12,00'),[]).errors,[]);
+  for (const line of ['Total: 120','Gesamt: 25','Supplier: Other','Receipt number: 12','RECEIPT'])
+    assert.ok(checks(extract(sample+'\n'+line),[]).errors.length);
+  assert.equal(checks(extract(sample+' and travel'),[]).gl_account,null);
+  assert.ok(checks(extract(sample.replace('2026-','0000-')),[]).errors.length);
+});
+
+test('active conflicts are symmetric, exclude rejected rows and preserve punctuation',()=>{
+  const a = {...extract(sample),id:1,status:'pending'};
+  const b = {...a,id:2,vendor:'CAFE\u0301   GOODS',document_number:'a-001'};
+  assert.ok(queue([a,b]).every(row=>row.errors.includes('Possible duplicate')));
+  assert.deepEqual(checks(a,[a,{...b,status:'rejected'}]).errors,[]);
+  assert.deepEqual(checks(a,[a,{...b,document_number:'A001'}]).errors,[]);
+  assert.deepEqual(checks(a,[a,{...b,document_number:'A-1'}]).errors,[]);
+  assert.ok(checks(b,[{...a,status:'approved'}]).errors.includes('Possible duplicate'));
+});

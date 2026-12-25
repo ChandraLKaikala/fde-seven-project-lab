@@ -1,4 +1,4 @@
-import {amountError,nextRevision} from './invoice.js';
+import {extract,checks,queue,nextRevision} from './invoice.js';
 /**
  * GitHub Pages execution engine: real local data operations, no server.
  * This is deliberately separate from the Docker API implementations.
@@ -25,24 +25,6 @@ async function hash(text,salt){
 function user(headers){const token=headers?.Authorization?.slice(7);let u=tokens.get(token);if(!u)err('Sign in first');return u}
 function role(headers){const token=headers?.Authorization?.slice(7);if(token==='local-finance-demo')return 'finance';if(token==='local-employee-demo')return 'employee';err('Invalid demo access token')}
 const docsFor=r=>[...policies,...(db().knowledgeDocs||[])].filter(p=>p.role==='all'||p.role===r);
-function extract(text){
- const fields={};for(const line of text.split('\n')){const i=line.indexOf(':');if(i!==-1)fields[line.slice(0,i).trim().toLowerCase()]=line.slice(i+1).trim()}
- const val=(...ks)=>ks.map(k=>fields[k]).find(Boolean)||'',decimal=v=>/^\d+,\d{2}$/.test(v)?v.replace(',','.'):v;
- return {type:/^\s*(receipt|bon|quittung|reçu)\b/im.test(text)?'receipt':/^\s*(invoice|factuur|rechnung|facture)\b/im.test(text)?'invoice':'unknown',vendor:val('vendor','supplier','leverancier','lieferant','fournisseur'),document_number:val('invoice number','receipt number','factuurnummer','rechnungsnummer','bonnummer','numéro de facture','numéro de reçu'),date:val('date','datum'),currency:val('currency','valuta','währung','devise'),net:decimal(val('net','netto')),vat:decimal(val('vat','tax','btw','mwst','tva')),total:decimal(val('total','totaal','gesamt')),description:val('description','omschrijving','beschreibung')}
-}
-function checks(d,rows){
- let errors=[];for(const k of ['vendor','document_number','date','currency','net','vat','total'])if(!d[k])errors.push('Missing '+k);
- if(!['invoice','receipt'].includes(d.type))errors.push('Unknown document type');
- if(d.currency!=='EUR')errors.push('Currency must be EUR');
- const validDate=/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&!Number.isNaN(Date.parse(d.date))&&new Date(d.date).toISOString().slice(0,10)===d.date;
- if(!validDate)errors.push('Date must be YYYY-MM-DD');
- const issue=amountError(d);
- if(issue)errors.push(issue);
- const gl=[['cleaning','6100'],['schoonmaak','6100'],['reinigung','6100'],['nettoyage','6100'],['repair','6200'],['reparatie','6200'],['reparatur','6200'],['réparation','6200'],['office','6300'],['kantoor','6300'],['büro','6300'],['bureau','6300'],['travel','6400'],['reis','6400'],['reise','6400'],['voyage','6400']].find(([w])=>(d.description||'').toLowerCase().includes(w))?.[1]||null;
- if(!gl)errors.push('No GL suggestion; manual review required');
- if(d.vendor&&d.document_number&&rows.some(x=>x.id!==d.id&&x.vendor===d.vendor&&x.document_number===d.document_number))errors.push('Possible duplicate');
- return {...d,errors,gl_account:gl}
-}
 async function readFile(file){
  if(!file||file.size>10*1024*1024)err('Upload a file under 10 MB');
  if(/\.(txt|md)$/i.test(file.name))return file.text();
@@ -136,7 +118,7 @@ async function execute(path,opts){
  }
  if(module==='review'){
   const rows=list('reviews'),hist=list('history');
-  if(method==='GET'&&resource==='reviews'&&!pk)return [...rows].reverse();
+  if(method==='GET'&&resource==='reviews'&&!pk)return queue(rows);
   if(method==='GET'&&action==='history'){item(rows,pk);return hist.filter(x=>x.review_id===pk)}
   if(method==='POST'&&((resource==='reviews'&&!pk)||resource==='upload')){
    const txt=resource==='upload'?await readFile(b.get('file')):b.text;
@@ -155,7 +137,12 @@ async function execute(path,opts){
   }
   if(method==='POST'&&action==='decision'){
    const row=item(rows,pk);if(row.status!=='pending')err('Decision is already final');
-   if(!requireText(b.reason)||b.reason.trim().length>1000)err('A decision reason of 3–1,000 characters is required');if(b.action==='approved'&&row.errors.length)err('Resolve errors before approving');
+   if(!requireText(b.reason)||b.reason.trim().length>1000)err('A decision reason of 3–1,000 characters is required');
+   if(b.action==='approved'){
+    const refreshed=checks(row,rows);
+    if(refreshed.errors.length||refreshed.gl_account!==row.gl_account)err('Recheck invoice fields and active duplicates before approval');
+    row.errors=refreshed.errors;
+   }
    if(!['approved','rejected','correction_requested'].includes(b.action))err('Invalid decision');
    row.revision=nextRevision(row,b);row.status=b.action;hist.push({id:id(),review_id:pk,action:b.action,reason:b.reason.trim(),timestamp:date()});save(s);return row
   }
