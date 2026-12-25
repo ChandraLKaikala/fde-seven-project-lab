@@ -81,20 +81,49 @@ test('second tab cannot overwrite an active writer or approve a stale revision',
   const reason=other.getByLabel('Decision or correction reason');
   await reason.fill('Verified original invoice');
   const approve=other.getByRole('button',{name:'approved',exact:true});
-  // Hold the real origin lock while the second tab attempts a write.
-  await page.evaluate(()=>new Promise(ready=>{
-    navigator.locks.request('fde-workbench-v1',()=>new Promise(release=>{
-      window.finishWrite=release;
-      ready();
-    }));
-  }));
-  await approve.click();
-  await expect(other.getByRole('alert')).toContainText('Workspace busy');
-  await page.evaluate(()=>window.finishWrite());
+  await expect(reason).toHaveValue('Verified original invoice');
+  await expect(approve).toBeEnabled();
+  const held=()=>other.evaluate(async()=>{
+    const snapshot=await navigator.locks.query();
+    return snapshot.held.filter(lock=>lock.name==='fde-workbench-v1'&&lock.mode==='exclusive').length;
+  });
+  await test.step('reject the second writer while the first tab owns the origin lock',async()=>{
+    await page.bringToFront();
+    // Retain the actual request until it settles. Report rejection instead
+    // of leaving an unrelated readiness promise pending until test timeout.
+    await page.evaluate(()=>{
+      const gate=new Promise(resolve=>{window.finishWrite=resolve});
+      window.writer=navigator.locks.request('fde-workbench-v1',()=>gate);
+    });
+    try {
+      await expect.poll(held,{message:'first tab owns the exclusive workspace lock'}).toBe(1);
+      await other.bringToFront();
+      await approve.click();
+      await expect(other.getByRole('alert')).toContainText('Workspace busy');
+      const blocked=await other.evaluate(()=>JSON.parse(localStorage.getItem('fde-workbench-v1')));
+      expect(blocked.reviews[0]).toMatchObject({revision:0,status:'pending'});
+      expect(blocked.history??[]).toEqual([]);
+    } finally {
+      await page.bringToFront();
+      await page.evaluate(async()=>{
+        window.finishWrite();
+        await window.writer;
+        delete window.writer;
+        delete window.finishWrite;
+      });
+    }
+    await expect.poll(held,{message:'origin lock released before correcting'}).toBe(0);
+  },{timeout:20000});
   await page.getByLabel('vendor',{exact:true}).fill('Updated supplier');
   await page.getByLabel('Decision or correction reason').fill('Source corrected');
-  await page.getByRole('button',{name:'Save corrections'}).click();
+  const save=page.getByRole('button',{name:'Save corrections'});
+  await expect(save).toBeEnabled();
+  await save.click();
   await expect(page.getByText('corrected',{exact:true})).toBeVisible();
+  await other.bringToFront();
+  await expect(other.getByLabel('vendor',{exact:true})).toHaveValue('Tulip Office Supplies');
+  await expect(reason).toHaveValue('Verified original invoice');
+  await expect(approve).toBeEnabled();
   await approve.click();
   await expect(other.getByRole('alert')).toContainText('Review changed');
   const state=await other.evaluate(()=>JSON.parse(localStorage.getItem('fde-workbench-v1')));

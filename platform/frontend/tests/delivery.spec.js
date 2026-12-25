@@ -68,3 +68,27 @@ test('forecast renders provider response and discloses unavailable data',async({
  await expect(page.getByRole('alert')).toContainText('Live forecast unavailable');
  await expect(page.getByText('8 / 16 °C')).toHaveCount(0);
 });
+
+test('review reason survives delayed audit history',async({page})=>{
+  test.skip(!process.env.FDE_TEST_URL,'HTTP API contract for the gateway build');
+  const review={id:31,status:'pending',revision:0,type:'invoice',vendor:'Synthetic supplier',
+    document_number:'SYN-031',currency:'EUR',date:'2026-03-01',net:'10',vat:'2',total:'12',
+    description:'Office supplies',gl_account:'6300',errors:[]};
+  await page.route('**/api/review/reviews',route=>route.fulfill({json:[review]}));
+  let release;
+  const history=new Promise(resolve=>{release=resolve});
+  await page.route('**/api/review/reviews/31/history',async route=>{
+    await history;
+    await route.fulfill({json:[{id:1,action:'corrected',reason:'Prior review'}]});
+  });
+  await page.goto(url+'#review');
+  await page.getByRole('button',{name:/SYN-031/}).click();
+  const reason=page.getByLabel('Decision or correction reason');
+  try {
+    await reason.fill('Verified after correction');
+    await expect(reason).toHaveValue('Verified after correction');
+  } finally {release()}
+  await expect(page.getByText('Prior review',{exact:true})).toBeVisible();
+  await expect(reason).toHaveValue('Verified after correction');
+  await expect(page.getByRole('button',{name:'approved',exact:true})).toBeEnabled();
+});
