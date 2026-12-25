@@ -79,3 +79,35 @@ class TestVisualManifest(unittest.TestCase):
             manifest.write_text(json.dumps([{"id":"public","path":"all.png","role":"all"},{"id":"private","path":"missing.png","role":"finance"}]))
             self.assertEqual([x[0] for x in select_documents(manifest,"employee")],["public"])
             with self.assertRaises(ValueError):select_documents(manifest,"finance")
+
+class TestKnowledgeAccess(unittest.TestCase):
+    def test_invalid_key_configuration_blocks_all_access(self):
+        import os
+        from fastapi.testclient import TestClient
+        from service import app
+        with TestClient(app) as client:
+            for employee, finance in [("", "fin"), ("emp", ""), ("same", "same"),
+                                      ("emp", "   "), ("é", "fin"), ("emp", "x"*257)]:
+                with self.subTest(employee=employee), patch.dict(os.environ, EMPLOYEE_KEY=employee, FINANCE_KEY=finance):
+                    self.assertEqual(client.get("/health").status_code,503)
+                    for headers in ({}, {"Authorization":"Bearer "+finance}):
+                        self.assertEqual(client.get("/documents",headers=headers).status_code,503)
+
+    def test_distinct_roles_and_bounded_metadata(self):
+        import os
+        from fastapi.testclient import TestClient
+        from service import app
+        headers = {"Authorization":"Bearer employee-demo"}
+        doc = dict(title="Policy",text="Ten days to respond")
+        with patch.dict(os.environ,EMPLOYEE_KEY="employee-demo",FINANCE_KEY="finance-demo"), TestClient(app) as client:
+            self.assertEqual(client.get("/health").status_code,200)
+            for value in ("", "Basic finance-demo", "Bearer ", "Bearer "+"x"*257):
+                self.assertEqual(client.get("/documents",headers={"Authorization":value}).status_code,401)
+            self.assertEqual(client.post("/documents",json=doc,headers=headers).status_code,403)
+            self.assertEqual(client.post("/ask",json={"question":"   "},headers=headers).status_code,422)
+            for extra in (dict(title="   "),dict(links=["x"*65]),dict(text=" "*20)):
+                self.assertEqual(client.post("/documents",json={**doc,**extra},headers=headers).status_code,422)
+            with patch("service.permitted",side_effect=lambda role: [role]):
+                for role in ("employee","finance"):
+                    res=client.get("/documents",headers={"Authorization":f"bearer {role}-demo"})
+                    self.assertEqual(res.json(),[role])

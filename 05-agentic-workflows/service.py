@@ -1,23 +1,40 @@
 """Actual LangGraph workflow with persistent checkpoint and explicit resume."""
 import os, secrets, sqlite3, json
 from fastapi import FastAPI, HTTPException, Header
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict, StrictBool, StringConstraints
 from typing import Literal, Annotated
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from agent import graph
 app=FastAPI(title="TripMate Agent")
 DB=os.getenv("AGENT_DB","agent-memory.sqlite")
-class Start(BaseModel):
+ThreadID = Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
+
+class TextInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+class Start(TextInput):
     request:str=Field(min_length=3,max_length=1500)
 class Decision(BaseModel):
-    approve:bool
+    approve:StrictBool
+
+def workspace_key():
+    value = os.getenv("AGENT_KEY", "local-agent-demo")
+    if not 1 <= len(value) <= 256 or not value.isascii() or not value.isprintable() or " " in value:
+        raise HTTPException(503, "Agent workspace key is misconfigured")
+    return value
+
 def key(header):
-    if not header or not secrets.compare_digest(header,os.getenv("AGENT_KEY","local-agent-demo")):raise HTTPException(401,"Invalid agent workspace key")
+    expected = workspace_key()
+    if not header or len(header) > 256 or not header.isascii() or not secrets.compare_digest(header, expected):
+        raise HTTPException(401, "Invalid agent workspace key")
+
 def view(out):
     return {"route":out.get("route"),"itinerary":out.get("itinerary"),"result":out.get("result"),"pending":bool(out.get("__interrupt__"))}
 @app.get("/health")
-def health():return {"status":"ok"}
+def health():
+    workspace_key()
+    return {"status":"ok"}
 @app.post("/threads",status_code=201)
 def start(v:Start,x_workspace_key:Annotated[str|None,Header()]=None):
     key(x_workspace_key);id=secrets.token_urlsafe(18)
@@ -26,14 +43,14 @@ def start(v:Start,x_workspace_key:Annotated[str|None,Header()]=None):
     except Exception:raise HTTPException(503,"Local model unavailable or route could not be extracted")
     return {"thread_id":id,**view(out)}
 @app.get("/threads/{id}")
-def get(id:str,x_workspace_key:Annotated[str|None,Header()]=None):
+def get(id:ThreadID,x_workspace_key:Annotated[str|None,Header()]=None):
     key(x_workspace_key)
     with SqliteSaver.from_conn_string(DB) as cp:
         state=graph(cp).get_state({"configurable":{"thread_id":id}})
         if not state.values:raise HTTPException(404,"Thread not found")
         return {"thread_id":id,**view(state.values),"pending":bool(state.next)}
 @app.post("/threads/{id}/decision")
-def decision(id:str,v:Decision,x_workspace_key:Annotated[str|None,Header()]=None):
+def decision(id:ThreadID,v:Decision,x_workspace_key:Annotated[str|None,Header()]=None):
     key(x_workspace_key)
     with SqliteSaver.from_conn_string(DB) as cp:
         workflow=graph(cp);conf={"configurable":{"thread_id":id}};state=workflow.get_state(conf)
@@ -45,10 +62,10 @@ def decision(id:str,v:Decision,x_workspace_key:Annotated[str|None,Header()]=None
 # Course-aligned additional applications; separate chat checkpoints from travel threads.
 from langchain_core.messages import HumanMessage
 from course_apps import chat_graph,writer_graph
-class ChatInput(BaseModel):
+class ChatInput(TextInput):
     message:str=Field(min_length=1,max_length=2000)
-    thread_id:str|None=Field(default=None,max_length=80,pattern=r"^[a-zA-Z0-9_-]+$")
-class WriterInput(BaseModel):
+    thread_id:ThreadID|None=None
+class WriterInput(TextInput):
     topic:str=Field(min_length=3,max_length=150)
     notes:str=Field(min_length=10,max_length=4000)
 def chat_view(state,thread_id):
@@ -66,7 +83,7 @@ def chat(v:ChatInput,x_workspace_key:Annotated[str|None,Header()]=None):
     except HTTPException:raise
     except Exception:raise HTTPException(503,"Local chat model unavailable. Calculator works without Ollama.")
 @app.get("/chat/{tid}")
-def chat_history(tid:str,x_workspace_key:Annotated[str|None,Header()]=None):
+def chat_history(tid:ThreadID,x_workspace_key:Annotated[str|None,Header()]=None):
     key(x_workspace_key)
     with SqliteSaver.from_conn_string(DB) as cp:
         state=chat_graph(cp).get_state({"configurable":{"thread_id":"chat-"+tid}})

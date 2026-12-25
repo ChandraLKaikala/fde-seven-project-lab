@@ -45,3 +45,11 @@ A dash indicates missing or unavailable data. Zero means an empty result. The la
 Each successful response contains only a count, for example `{"count":0}`. To diagnose a missing counter, check `docker compose ps` and request the affected path under `http://localhost:8080`. If the path returns 404 after upgrading, rebuild the portal and corresponding service together. For a timeout or 5xx, inspect that service's local logs and storage. Keep logs private. The dashboard does not download invoices, task titles or model outputs to compute these counts.
 
 From `platform/frontend`, run `node live.test.js` for the scheduler and partial failure tests. With dependencies and Playwright Chromium installed, run `VITE_PUBLIC_MODE=1 npm run build && npm run test:public` to include the browser tests. The suite starts its own local preview on port 4173.
+
+## Local service keys
+
+Omitting `EMPLOYEE_KEY`, `FINANCE_KEY` and `AGENT_KEY` keeps the published local demo defaults. All three are public examples. For custom access use independent, randomly generated keys and configure the matching client fields. Never commit keys. Each value must be 1–256 printable ASCII characters without spaces. Explicitly empty values stay empty in Compose.
+
+The knowledge service rejects equal employee and finance credentials. If either role key is invalid, both roles and the knowledge health check return HTTP 503. The agent service independently checks its own key and returns 503 for invalid configuration. A missing or incorrect client credential on a configured service returns 401. Recreate the affected containers after correcting their environment. Do not expose the public browser-local demo or local APIs as an authenticated production service.
+
+Agent requests reject blank prompts and notes. Thread IDs accept up to 80 letters, digits, underscores or hyphens. Approval decisions require JSON booleans. Knowledge document links are limited to eight authorized IDs of up to 64 characters each. Uploads accept up to 600 characters of comma-separated link metadata.

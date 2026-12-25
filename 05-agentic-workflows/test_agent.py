@@ -38,3 +38,32 @@ class TestCourseApps(unittest.TestCase):
             out=writer_graph().invoke({"topic":"Local workbench","notes":"Test source notes"})
         self.assertEqual(out["stages"],["outline","draft","review","revise"])
         self.assertEqual(out["final"],"Revised")
+
+class TestWorkflowAccess(unittest.TestCase):
+    def test_invalid_configuration_is_unavailable(self):
+        import os
+        from fastapi.testclient import TestClient
+        from service import app
+        with TestClient(app) as client:
+            for value in ("", " ", "two words", "é", "x"*257):
+                with patch.dict(os.environ, AGENT_KEY=value):
+                    self.assertEqual(client.get("/health").status_code,503)
+                    self.assertEqual(client.get("/chat/test",headers={"X-Workspace-Key":"local-agent-demo"}).status_code,503)
+
+    def test_access_and_input_bounds_before_model_or_storage(self):
+        import os
+        from fastapi.testclient import TestClient
+        from service import app
+        headers={"X-Workspace-Key":"test-agent"}
+        with patch.dict(os.environ, AGENT_KEY="test-agent"), TestClient(app) as client:
+            self.assertEqual(client.get("/health").status_code,200)
+            for key in ("","bad","x"*257):
+                self.assertEqual(client.get("/threads/test",headers={"X-Workspace-Key":key}).status_code,401)
+            for path in ("/threads/","/chat/"):
+                for tid in ("x"*81, "bad.id"):
+                    self.assertEqual(client.get(path+tid,headers=headers).status_code,422)
+            for path,data in [("/chat",{"message":"  "}),("/threads",{"request":"   "}),
+                              ("/writer",{"topic":"test","notes":" "*12}),
+                              ("/threads/test/decision",{"approve":"yes"}),
+                              ("/threads/test/decision",{"approve":1})]:
+                self.assertEqual(client.post(path,headers=headers,json=data).status_code,422)

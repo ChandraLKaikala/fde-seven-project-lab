@@ -2,7 +2,7 @@
 import os, secrets, sqlite3, json, time
 from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException, Header, File, UploadFile, Form
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Annotated, Literal
 from rag import query,permitted
 from corpus import NewDocument,create,read_document
@@ -17,18 +17,35 @@ def db():
         yield c;c.commit()
     except Exception:c.rollback();raise
     finally:c.close()
+def access_keys():
+    employee = os.getenv("EMPLOYEE_KEY", "local-employee-demo")
+    finance = os.getenv("FINANCE_KEY", "local-finance-demo")
+    # Reject ambiguous role mapping before considering any supplied token.
+    if employee == finance or any(
+        not 1 <= len(k) <= 256 or not k.isascii() or not k.isprintable() or " " in k
+        for k in (employee, finance)
+    ):
+        raise HTTPException(503, "Knowledge access keys are misconfigured")
+    return employee, finance
+
 def identity(auth):
-    employee=os.getenv("EMPLOYEE_KEY","local-employee-demo")
-    finance=os.getenv("FINANCE_KEY","local-finance-demo")
-    token=auth[7:] if auth and auth.startswith("Bearer ") else ""
-    if secrets.compare_digest(token,finance):return "finance"
-    if secrets.compare_digest(token,employee):return "employee"
-    raise HTTPException(401,"Invalid knowledge access token")
+    employee, finance = access_keys()
+    scheme, _, token = (auth or "").partition(" ")
+    if scheme.lower() == "bearer" and token.isascii() and 1 <= len(token) <= 256:
+        if secrets.compare_digest(token, employee):
+            return "employee"
+        if secrets.compare_digest(token, finance):
+            return "finance"
+    raise HTTPException(401, "Invalid knowledge access token", headers={"WWW-Authenticate":"Bearer"})
+
 class Question(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     question:str=Field(min_length=2,max_length=2000)
     mode:Literal["semantic","keyword","corrective","graph"]="semantic"
 @app.get("/health")
-def health():return {"status":"ok"}
+def health():
+    access_keys()
+    return {"status":"ok"}
 @app.get("/documents")
 def docs(authorization:Annotated[str|None,Header()]=None):
     return permitted(identity(authorization))
@@ -42,7 +59,7 @@ def ingest(v:NewDocument,authorization:Annotated[str|None,Header()]=None):
     except ValueError as e:raise HTTPException(422,str(e))
 
 @app.post("/upload",status_code=201)
-def upload(file:UploadFile=File(...),title:str=Form(...),role:Literal["all","finance"]=Form("finance"),links:str=Form(""),authorization:Annotated[str|None,Header()]=None):
+def upload(file:UploadFile=File(...),title:str=Form(...,min_length=3,max_length=120),role:Literal["all","finance"]=Form("finance"),links:str=Form("",max_length=600),authorization:Annotated[str|None,Header()]=None):
     if identity(authorization)!="finance":raise HTTPException(403,"Finance workspace required for ingestion")
     try:
         text,kind=read_document(file.filename,file.file.read(5*1024*1024+1))
