@@ -30,7 +30,7 @@ export async function runDeliveryStep(api,c,keys){
  }
  if(n===2){
   insist(review&&review.errors.length===0,'Resolve invoice exceptions in Document Review before approval.');
-  const r=await api('review/reviews/'+review.id+'/decision',{method:'POST',body:{action:'approved',reason:'Human confirmed synthetic case '+stamp}});
+  const r=await api('review/reviews/'+review.id+'/decision',{method:'POST',body:{action:'approved',revision:review.revision??0,reason:'Human confirmed synthetic case '+stamp}});
   insist(r.status==='approved','Approval not confirmed');
   const history=await api('review/reviews/'+review.id+'/history');insist(history.some(x=>x.action==='approved'),'Approval audit missing');
   return{summary:'Approved · '+history.length+' audit event(s)',evidence:{review_id:review.id,status:r.status,history}}

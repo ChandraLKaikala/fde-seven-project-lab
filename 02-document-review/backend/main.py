@@ -4,15 +4,16 @@ from pathlib import Path
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from contextlib import contextmanager
-from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi import FastAPI, File, UploadFile, HTTPException, Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict
-from typing import Literal
+from typing import Literal, Annotated
 import pdfplumber
 
 app = FastAPI(title="Northstar Document Review")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http://127.0.0.1:5173"], allow_methods=["GET","POST","PUT"],allow_headers=["Content-Type"])
 DB=os.getenv("REVIEW_DB","review.db")
+ReviewID = Annotated[int, PathParam(ge=1, le=2**63-1)]
 @contextmanager
 def db():
     conn=sqlite3.connect(DB)
@@ -29,8 +30,8 @@ def db():
 
 def extract(text):
     def field(name):
-        m=re.search(r"(?im)^\s*"+name+r"\s*:\s*(.+?)\s*$",text)
-        return m.group(1).strip() if m else None
+        m=re.search(r"(?im)^[^\S\r\n]*"+name+r"[^\S\r\n]*:([^\r\n]*)",text)
+        return (m.group(1).strip() or None) if m else None
     kind="receipt" if re.search(r"(?im)^\s*(?:receipt|bon|quittung|reçu)\b",text) else "invoice" if re.search(r"(?im)^\s*(?:invoice|factuur|rechnung|facture)\b",text) else "unknown"
     values={"type":kind,"vendor":field("(?:vendor|supplier|leverancier|lieferant|fournisseur)"),"document_number":field("(?:(?:invoice|receipt)(?: number| no| #)?|factuurnummer|rechnungsnummer|bonnummer|numéro de facture|numéro de reçu)"),"date":field("(?:date|datum)"),"currency":field("(?:currency|valuta|währung|devise)"),"net":field("(?:net|netto)"),"vat":field("(?:vat|tax|btw|mwst|tva)"),"total":field("(?:total|totaal|gesamt)"),"description":field("(?:description|omschrijving|beschreibung)")}
     for k in ("net","vat","total"):
@@ -41,7 +42,7 @@ def extract(text):
 def validate(d):
     errors=[]
     for key in ("vendor","document_number","date","currency","net","vat","total"):
-        if not d.get(key): errors.append("Missing "+key)
+        if not (d.get(key) or "").strip(): errors.append("Missing "+key)
     if d.get("type") not in ("invoice","receipt"): errors.append("Unknown document type")
     if d.get("currency") != "EUR": errors.append("Currency must be EUR")
     try:
@@ -83,8 +84,18 @@ def file_text(name,body):
     raise ValueError("Use .txt, .pdf, .png or .jpg")
 
 class TextDocument(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     text: str=Field(min_length=1,max_length=100000)
-class Decision(BaseModel):
+class ReviewChange(BaseModel):
+    revision: int = Field(default=0, ge=0, strict=True)
+
+    def next_revision(self, row):
+        current = json.loads(row["data"]).get("revision", 0)
+        if self.revision != current:
+            raise HTTPException(409, "Review changed. Reload and check the latest fields before continuing.")
+        return current + 1
+
+class Decision(ReviewChange):
     model_config = ConfigDict(str_strip_whitespace=True)
     action: Literal["approved","rejected","correction_requested"]
     reason: str=Field(min_length=3,max_length=1000)
@@ -100,6 +111,7 @@ def create_review(text, extracted=None):
             raise HTTPException(502,"Local model extraction unavailable; check Ollama and model")
     else:
         d=extract(text)
+    d["revision"] = 0
     errors,gl=validate(d)
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -127,8 +139,13 @@ def upload(file:UploadFile=File(...),kind:Literal["invoice","receipt"]="invoice"
         except HTTPException: raise
         except Exception: raise HTTPException(502,"Azure extraction unavailable or not explicitly enabled")
     try: txt=file_text(file.filename or "",body)
-    except (ValueError,UnicodeError,OSError,subprocess.SubprocessError): raise HTTPException(422,"Unable to extract document using local parser")
+    except Exception as exc:
+        # PDF parsing/rendering raises several library-specific exception types.
+        if Path(file.filename or "").suffix.lower() != ".pdf" and not isinstance(exc, (ValueError,OSError,subprocess.SubprocessError)):
+            raise
+        raise HTTPException(422,"Unable to extract document using local parser") from None
     if not txt.strip(): raise HTTPException(422,"No text extracted")
+    if len(txt)>100000: raise HTTPException(422,"Extracted text exceeds 100,000 characters")
     return create_review(txt)
 @app.get("/activity")
 def activity():
@@ -139,23 +156,28 @@ def activity():
 @app.get("/reviews")
 def reviews():
     with db() as c:
-        return [dict(id=r["id"],status=r["status"],**json.loads(r["data"])) for r in c.execute("SELECT * FROM reviews ORDER BY id DESC")]
+        return [dict({"revision":0},id=r["id"],status=r["status"],**json.loads(r["data"])) for r in c.execute("SELECT * FROM reviews ORDER BY id DESC")]
 @app.post("/reviews/{pk}/decision")
-def decide(pk:int,decision:Decision):
+def decide(pk:ReviewID,decision:Decision):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         row=c.execute("SELECT * FROM reviews WHERE id=?",(pk,)).fetchone()
         if not row: raise HTTPException(404,"Unknown review")
         if row["status"]!="pending": raise HTTPException(409,"Decision already final")
-        if decision.action=="approved" and json.loads(row["data"])["errors"]: raise HTTPException(409,"Resolve exceptions before approval")
-        c.execute("UPDATE reviews SET status=? WHERE id=?",(decision.action,pk))
+        data = json.loads(row["data"])
+        data["revision"] = decision.next_revision(row)
+        if decision.action=="approved" and data["errors"]: raise HTTPException(409,"Resolve exceptions before approval")
+        c.execute("UPDATE reviews SET status=?, data=? WHERE id=?",(decision.action,json.dumps(data),pk))
         c.execute("INSERT INTO history(review_id,action,reason,timestamp) VALUES(?,?,?,?)",(pk,decision.action,decision.reason,datetime.now(timezone.utc).isoformat()))
-        return {"id":pk,"status":decision.action}
+        return {"id":pk,"status":decision.action,"revision":data["revision"]}
 @app.get("/reviews/{pk}/history")
-def history(pk:int):
-    with db() as c: return [dict(r) for r in c.execute("SELECT * FROM history WHERE review_id=? ORDER BY id",(pk,))]
+def history(pk:ReviewID):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM reviews WHERE id=?",(pk,)).fetchone():
+            raise HTTPException(404,"Unknown review")
+        return [dict(r) for r in c.execute("SELECT * FROM history WHERE review_id=? ORDER BY id",(pk,))]
 
-class Correction(BaseModel):
+class Correction(ReviewChange):
     model_config = ConfigDict(str_strip_whitespace=True)
     type:Literal["invoice","receipt","unknown"]
     vendor:str|None=None
@@ -169,7 +191,7 @@ class Correction(BaseModel):
     reason:str=Field(min_length=3,max_length=1000)
 
 @app.put("/reviews/{pk}")
-def correct(pk:int,correction:Correction):
+def correct(pk:ReviewID,correction:Correction):
     d=correction.model_dump(exclude={"reason"})
     errors,gl=validate(d)
     with db() as c:
@@ -177,6 +199,7 @@ def correct(pk:int,correction:Correction):
         row=c.execute("SELECT * FROM reviews WHERE id=?",(pk,)).fetchone()
         if not row:raise HTTPException(404,"Unknown review")
         if row["status"] not in ("pending","correction_requested"):raise HTTPException(409,"Final decisions cannot be edited")
+        d["revision"] = correction.next_revision(row)
         for r in c.execute("SELECT data FROM reviews WHERE id<>?",(pk,)):
             prev=json.loads(r["data"])
             if d["vendor"] and d["document_number"] and (prev.get("vendor"),prev.get("document_number"))==(d["vendor"],d["document_number"]):

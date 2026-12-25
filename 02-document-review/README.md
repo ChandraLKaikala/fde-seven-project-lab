@@ -13,3 +13,9 @@ Set the five AZURE_ variables defined by azure_extract.py, set EXTRACTION_MODE=a
 
 ## v4 local enhancements
 Text labels cover common English, Dutch, German and French examples, and unambiguous comma decimals normalize before validation. Scanned PDFs use bounded page rendering and OCR (up to eight blank pages). OCR language support and precision depend on installed Tesseract data; manual verification remains required. The local typed model/Azure options remain optional.
+
+## Concurrent reviews and validation
+
+A new review starts at revision zero. Send the integer `revision` from the selected review with every correction and decision. Each accepted change increments it, including a request for correction. For compatibility, missing revisions mean zero. After the first change, a client that omits the revision receives a conflict. On HTTP 409, reload the queue and inspect the current fields before making another decision. The SQLite service checks the revision and writes the audit entry in the same transaction. Browser mode detects stale selections locally but does not offer cross-tab transaction isolation.
+
+Blank labels remain missing even when the next line contains another field. Local text input and extracted uploads are limited to 100,000 characters. A malformed upload returns 422 without creating a review. Existing records are not re-extracted. Check older pending documents against their original sources before approval. The browser-only mode compares monetary amounts using exact integer cents with the same 16-digit whole-part limit as the API.

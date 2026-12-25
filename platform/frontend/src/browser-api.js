@@ -1,3 +1,4 @@
+import {amountError,nextRevision} from './invoice.js';
 /**
  * GitHub Pages execution engine: real local data operations, no server.
  * This is deliberately separate from the Docker API implementations.
@@ -35,9 +36,8 @@ function checks(d,rows){
  if(d.currency!=='EUR')errors.push('Currency must be EUR');
  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&!Number.isNaN(Date.parse(d.date))&&new Date(d.date).toISOString().slice(0,10)===d.date;
  if(!validDate)errors.push('Date must be YYYY-MM-DD');
- const cents=v=>/^\d+(\.\d{1,2})?$/.test(v||'')?Math.round(Number(v)*100):NaN;
- const [n,v,t]=[d.net,d.vat,d.total].map(cents);
- if(![n,v,t].every(Number.isSafeInteger))errors.push('Invalid decimal amounts');else if(n+v!==t)errors.push('Net + VAT does not equal total');
+ const issue=amountError(d);
+ if(issue)errors.push(issue);
  const gl=[['cleaning','6100'],['schoonmaak','6100'],['reinigung','6100'],['nettoyage','6100'],['repair','6200'],['reparatie','6200'],['reparatur','6200'],['réparation','6200'],['office','6300'],['kantoor','6300'],['büro','6300'],['bureau','6300'],['travel','6400'],['reis','6400'],['reise','6400'],['voyage','6400']].find(([w])=>(d.description||'').toLowerCase().includes(w))?.[1]||null;
  if(!gl)errors.push('No GL suggestion; manual review required');
  if(d.vendor&&d.document_number&&rows.some(x=>x.id!==d.id&&x.vendor===d.vendor&&x.document_number===d.document_number))errors.push('Possible duplicate');
@@ -125,23 +125,27 @@ export async function browserApi(path,opts={}){
  if(module==='review'){
   const rows=list('reviews'),hist=list('history');
   if(method==='GET'&&resource==='reviews'&&!pk)return [...rows].reverse();
-  if(method==='GET'&&action==='history')return hist.filter(x=>x.review_id===pk);
+  if(method==='GET'&&action==='history'){item(rows,pk);return hist.filter(x=>x.review_id===pk)}
   if(method==='POST'&&((resource==='reviews'&&!pk)||resource==='upload')){
    const txt=resource==='upload'?await readFile(b.get('file')):b.text;
    if(!requireText(txt,1))err('No document text');
-   return insert('reviews',{status:'pending',...checks(extract(txt),rows)})
+   if(txt.length>100000)err('Extracted text exceeds 100,000 characters');
+   return insert('reviews',{revision:0,status:'pending',...checks(extract(txt),rows)})
   }
   if(method==='PUT'&&pk){
    const row=item(rows,pk);if(!['pending','correction_requested'].includes(row.status))err('This decision is final');
-   if(!requireText(b.reason))err('Correction reason required');
-   const {reason,...data}=b;Object.assign(row,checks({...data,id:pk,status:'pending'},rows));
+   if(!requireText(b.reason)||b.reason.trim().length>1000)err('A correction reason of 3–1,000 characters is required');
+   const reason=b.reason.trim();
+   const fields=['type','vendor','document_number','date','currency','net','vat','total','description'];
+   const data=Object.fromEntries(fields.map(field=>[field,b[field]?.trim()||'']));
+   Object.assign(row,checks({...data,id:pk,status:'pending',revision:nextRevision(row,b)},rows));
    hist.push({id:id(),review_id:pk,action:'corrected',reason,timestamp:date()});save(s);return row
   }
   if(method==='POST'&&action==='decision'){
    const row=item(rows,pk);if(row.status!=='pending')err('Decision is already final');
-   if(!requireText(b.reason))err('Decision reason required');if(b.action==='approved'&&row.errors.length)err('Resolve errors before approving');
+   if(!requireText(b.reason)||b.reason.trim().length>1000)err('A decision reason of 3–1,000 characters is required');if(b.action==='approved'&&row.errors.length)err('Resolve errors before approving');
    if(!['approved','rejected','correction_requested'].includes(b.action))err('Invalid decision');
-   row.status=b.action;hist.push({id:id(),review_id:pk,action:b.action,reason:b.reason,timestamp:date()});save(s);return row
+   row.revision=nextRevision(row,b);row.status=b.action;hist.push({id:id(),review_id:pk,action:b.action,reason:b.reason.trim(),timestamp:date()});save(s);return row
   }
  }
  if(module==='integration'){

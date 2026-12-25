@@ -27,7 +27,7 @@ prior=call("review/activity")["count"]
 r=call("review/reviews","POST",{"text":invoice});assert r["errors"]
 assert call("review/activity")=={"count":prior+1}
 r=call("review/reviews/"+str(r["id"]),"PUT",{**r,"total":"121.00","reason":"Checked original document"});assert not r["errors"]
-assert call("review/reviews/"+str(r["id"])+"/decision","POST",{"action":"approved","reason":"Verified all checks"})["status"]=="approved"
+assert call("review/reviews/"+str(r["id"])+"/decision","POST",{"action":"approved","revision":r["revision"],"reason":"Verified all checks"})["status"]=="approved"
 assert call("review/activity")=={"count":prior}
 assert len(call("review/reviews/"+str(r["id"])+"/history"))==2
 print("Document correction, approval and audit passed",flush=True)

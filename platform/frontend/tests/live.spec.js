@@ -51,3 +51,20 @@ test('experiment export contains only numeric case evidence',async({page})=>{
   const scores={accuracy:1, completeness:1, formatting:1};
   expect(JSON.parse(body)).toEqual({cases:5,averages:scores,results:[1,2,3,4,5].map(id=>({id,scores}))});
 });
+
+test('uploaded source preview stays bound to its own invoice',async({page})=>{
+  const url=process.env.FDE_TEST_URL||'http://127.0.0.1:4173/';
+  await page.goto(url+'#review');
+  await page.getByLabel('Upload document').setInputFiles({
+    name:'first.txt',mimeType:'text/plain',
+    buffer:Buffer.from('INVOICE\nVendor: First supplier\nInvoice number: UPLOAD-01')
+  });
+  const preview=page.getByText('Selected source · first.txt');
+  await expect(preview).toBeVisible();
+  await page.getByLabel('Invoice / receipt text').fill('INVOICE\nVendor: Second supplier\nInvoice number: PASTE-02');
+  await page.getByRole('button',{name:'Extract & validate'}).click();
+  await expect(page.getByLabel('vendor',{exact:true})).toHaveValue('Second supplier');
+  await expect(preview).toHaveCount(0);
+  await page.getByRole('button',{name:/First supplier/}).first().click();
+  await expect(preview).toBeVisible();
+});
