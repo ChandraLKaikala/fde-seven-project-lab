@@ -39,11 +39,30 @@ class SupplyChain(unittest.TestCase):
             dockerfile = (ROOT/path).read_text()
             self.assertLess(dockerfile.index("package-lock.json"), dockerfile.index("RUN npm ci"))
 
+    def test_mongo_tool_source_and_module_pins(self):
+        context = ROOT/"platform/runtime/database"
+        script = (context/"build-tools.sh").read_text()
+        source = re.search(r"^revision=([0-9a-f]{40})$", script, re.M).group(1)
+        self.assertIn("mongodb/mongo-tools/tar.gz/" + source, (context/"Dockerfile").read_text())
+        sums = (context/"mongo-tools.sum").read_text().splitlines()
+        self.assertEqual(len(sums), 14)
+        versions = set()
+        for line in sums:
+            module, version, digest = line.split()
+            self.assertRegex(module, r"^golang.org/x/(crypto|mod|net|sync|sys|term|text)$")
+            self.assertRegex(version, r"^v0\.\d+\.\d+(/go\.mod)?$")
+            self.assertTrue(digest.startswith("h1:"))
+            self.assertEqual(len(base64.b64decode(digest[3:], validate=True)), 32)
+            versions.add((module, version))
+        archives = {(m, v) for m, v in versions if "/" not in v}
+        self.assertEqual(len({m for m, _ in archives}), 7)
+        self.assertEqual(versions, archives | {(m, v + "/go.mod") for m, v in archives})
+
     def test_compose_uses_consistent_immutable_images(self):
         context = ROOT/"platform/runtime/database"
         spec = (context/"Dockerfile").read_text()
         stages = {target: ref for ref, target in re.findall(r"^FROM (\S+) AS (\S+)$", spec, re.M)}
-        self.assertEqual(set(stages), {"helper", "db-mongo", "db-postgres", "vector-build", "db-vector"})
+        self.assertEqual(set(stages), {"helper", "compiler", "mongo-tools", "db-mongo", "db-postgres", "vector-build", "db-vector"})
         self.assertRegex(spec, r"ADD --checksum=sha256:[0-9a-f]{64} https://codeload.github.com/tianon/gosu/tar.gz/[0-9a-f]{40} ")
         self.assertEqual(spec.count("COPY --from=helper /out/gosu /usr/local/bin/gosu"), 2)
         self.assertEqual(stages.pop("vector-build"), "db-postgres")
@@ -52,6 +71,10 @@ class SupplyChain(unittest.TestCase):
         vector = (ROOT/"compose.pgvector.yaml").read_text()
         self.assertIn("vector-alpine-data:/var/lib/postgresql/data", vector)
         self.assertNotIn("vector-data:", vector)
+        self.assertEqual(stages["mongo-tools"], stages["db-mongo"])
+        self.assertRegex(spec, r"ADD --checksum=sha256:[0-9a-f]{64} https://codeload.github.com/mongodb/mongo-tools/tar.gz/[0-9a-f]{40} ")
+        # The Go compilers target different libc implementations.
+        self.assertRegex(stages.pop("compiler"), r"^golang:1\.27\.5-bookworm@sha256:[0-9a-f]{64}$")
         refs = [ref for ref in stages.values() if ref != "db-postgres"]
         refs.extend(re.findall(r"pgvector/pgvector:[^'\s]+", (ROOT/"scripts/audit-compose.sh").read_text()))
         for path, targets in {
@@ -68,6 +91,8 @@ class SupplyChain(unittest.TestCase):
             for directory, target in builds:
                 self.assertEqual((source.parent/directory).resolve(), context)
                 self.assertIn(target, stages)
+        self.assertIn("build: ./platform/runtime/ollama", (ROOT/"compose.yaml").read_text())
+        refs.extend(re.findall(r"^FROM (\S+)", (ROOT/"platform/runtime/ollama/Dockerfile").read_text(), re.M))
         pins = {}
         for ref in refs:
             self.assertRegex(ref, r"^[a-z0-9/.:_-]+@sha256:[0-9a-f]{64}$")

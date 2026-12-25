@@ -2,7 +2,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import unittest
 
-from scripts.check_image_report import check
+from scripts.check_image_report import MONGO_TOOLS, check
 
 
 class DatabaseReports(unittest.TestCase):
@@ -35,9 +35,32 @@ class DatabaseReports(unittest.TestCase):
         yaml = {"Class": "lang-pkgs", "Target": "Node.js", "Type": "node-pkg",
                 "Packages": [{"Name": "js-yaml", "Version": "3.15.3"}]}
         with redirect_stdout(StringIO()):
-            check("mongo", {"Results": [self.os, self.helper, yaml]})
+            tools = [dict(self.helper, Target=name) for name in sorted(MONGO_TOOLS)]
+            self.assertEqual(len(tools), 8)
+            check("mongo", {"Results": [self.os, self.helper, yaml, *tools]})
+            with self.assertRaisesRegex(ValueError, "Missing MongoDB tools"):
+                check("mongo", {"Results": [self.os, self.helper, yaml, *tools[1:]]})
+            tools[0]["Vulnerabilities"] = [{"Severity": "HIGH", "PkgName": "stdlib",
+                                           "InstalledVersion": "1.27.3", "VulnerabilityID": "CVE-2026-97044"}]
+            with self.assertRaisesRegex(ValueError, "vulnerable tools"):
+                check("mongo", {"Results": [self.os, self.helper, yaml, *tools]})
             for extra in ([], [dict(yaml, Packages=[{"Name": "js-yaml", "Version": "3.13.1"}])],
                           [dict(yaml, Vulnerabilities=[{"PkgName": "js-yaml", "Severity": "HIGH",
                                                        "InstalledVersion": "3.15.3", "VulnerabilityID": "test"}])]):
                 with self.assertRaisesRegex(ValueError, "js-yaml"):
                     check("mongo", {"Results": [self.os, self.helper, *extra]})
+
+class OllamaReport(unittest.TestCase):
+    def test_shadow_pair_required_at_patched_versions(self):
+        def report(*packages):
+            return {"Results":[{"Class":"os-pkgs", "Type":"ubuntu","Target":"Ubuntu",
+                "Packages":[{"Name":p,"Version":"1:4.13+dfsg1-4ubuntu3.4"} for p in packages]}]}
+        with redirect_stdout(StringIO()):
+            check("ollama",report("login","passwd"))
+            for names in (("login",),("passwd",),("other",)):
+                with self.assertRaises(ValueError):
+                    check("ollama",report(*names))
+            vulnerable=report("login","passwd")
+            vulnerable["Results"][0]["Vulnerabilities"]=[{"Severity":"HIGH","VulnerabilityID":"CVE-2026-150246","PkgName":"login","InstalledVersion":"1:4.13+dfsg1-4ubuntu3.2"}]
+            with self.assertRaises(ValueError):
+                check("ollama",vulnerable)

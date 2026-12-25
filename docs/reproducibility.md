@@ -42,12 +42,16 @@ The [upstream image scan](https://github.com/ChandraLKaikala/fde-seven-project-l
 From the repository root, run the following with Docker Compose and Python 3.
 
 ```sh
-docker compose -f compose.yaml -f compose.pgvector.yaml build --no-cache postgres mongo vector-db
-docker compose -f compose.yaml -f compose.pgvector.yaml up -d --wait postgres mongo vector-db
+docker compose -f compose.yaml -f compose.pgvector.yaml build --no-cache postgres mongo vector-db ollama
+docker compose -f compose.yaml -f compose.pgvector.yaml up -d --wait postgres mongo vector-db ollama
 bash scripts/audit-compose.sh --running
 ```
 
 Workbench integration runs this audit after the service and pgvector checks. It exports the exact images by running container image ID, one at a time, without exporting database volumes. The scanner receives a read-only tarball and an ephemeral cache. Missing inventories, incorrect helper versions, scanner errors and critical runtime findings fail the check. All high and critical findings are printed, including unfixed OS issues. The separate upstream scan continues to show the original base images and Ollama.
+
+### Ollama runtime
+
+Rebuild the local Ollama service to apply the Ubuntu Noble login and passwd updates for CVE-2026-150246. The Dockerfile checks both package versions with dpkg. CI tests real model calls and checks the running image inventory for both packages and zero high or critical findings. Keep the existing model volume and never use the original upstream scan as evidence for the patched service.
 
 ### pgvector storage
 
@@ -61,4 +65,6 @@ Rebuild before starting the overlay. Compose creates a separate `vector-alpine-d
 
 The [running image report](https://github.com/ChandraLKaikala/fde-seven-project-lab/actions/runs/51839537993/job/160266852604) flagged three high findings in js-yaml 3.13.1 and seven in each of eight MongoDB utilities. The [official MongoDB Dockerfile](https://github.com/docker-library/mongo/blob/master/7.0/Dockerfile) installs its own standalone parser. Use the same two files from [js-yaml 3.15.3](https://registry.npmjs.org/js-yaml/3.15.3) on the maintained v3-legacy release line. Check the npm SHA-512 integrity and recompute the archive SHA-256 before changing the Dockerfile and expected scanner inventory. The running-image check parses a synthetic network configuration through mongosh, exercises all eight utility version commands and rejects missing, unexpected or vulnerable parser inventory.
 
-[MongoDB Database Tools](https://downloads.mongodb.org/tools/db/release.json) 100.20.1 was the latest stable release reviewed. Its official Jammy amd64 package bundles Go 1.27.3 and golang.org/x/net v0.61.0. The scan calls for Go 1.27.5 and x/net v0.64.0 or later on that Go line. Retain the vendor utilities and their visible advisories pending a supported update. When it arrives, verify the signed repository metadata, package compatibility, utility versions and scan again.
+The [100.20.1 release](https://github.com/mongodb/mongo-tools/tree/99fd6bc7140e31e0287a9b4ef7e03194d834c7f0) still shipped Go 1.27.3 and golang.org/x/net v0.61.0. The lab builds its eight commands as `100.20.1+lab.1` using Go 1.27.5 and x/net v0.65.0. The builder uses the same pinned Ubuntu MongoDB base as the runtime so that Kerberos and libc match. It preserves upstream Linux GSSAPI, failpoint and PIE options. The build checks all seven updated module licenses against the vendored release. It preserves the MongoDB Apache 2.0 license, third-party notices, Go license, change record and updated module checksums. See `/usr/share/doc/mongo-tools-lab`. This local overlay replaces the command files in the final image. The dpkg database continues to describe the original vendor package. Check each command's `--version` and the image inventory for the active build. Rebuild the image instead of upgrading packages in a running container.
+
+When refreshing, compare the release commit, codeload archive SHA-256, Linux build flags, license and third-party notices. In a clean extraction of that commit, use the pinned Go toolchain and public checksum database to update x/net and its required golang.org/x modules. Review the go.mod diff and put only the added go.sum rows into `platform/runtime/database/mongo-tools.sum`. The build uses read-only module resolution in place of the old vendored code. Re-run `bash scripts/audit-compose.sh --running`. This tests all eight tools against synthetic data in a separate, network-isolated container and rejects missing or vulnerable tool inventories. The live database and named volumes are untouched. Retire this overlay when the official package passes the same tests and scan. No redistribution of a custom Debian package or image is part of the workflow.
