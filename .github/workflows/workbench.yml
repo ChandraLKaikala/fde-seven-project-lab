@@ -47,6 +47,8 @@ jobs:
           docker compose -f compose.yaml -f compose.pgvector.yaml up -d vector-db rag
           docker compose restart portal
           python platform/runtime/pgvector_smoke.py
+      - name: Check patched database images used by the integration tests
+        run: bash scripts/audit-compose.sh --running
       - if: failure()
         run: docker compose -f compose.yaml -f compose.pgvector.yaml logs --tail=100
       - if: always()

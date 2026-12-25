@@ -34,3 +34,19 @@ Compare the computed value with the displayed index digest and check the require
 ## Remaining scope
 
 Python dependencies still use per-module version ranges, for example `04-enterprise-rag/requirements.txt:1-10`. The Go service declares Go 1.23 and a specific MongoDB driver in `07-production-deployment/server/go.mod:3-5`, but no committed go.sum. Dockerfiles resolve transitive modules at build time. Existing tests exercise those runtimes. Python and Go dependency locking and dedicated vulnerability audits, Dockerfile base digests and independent model-download verification remain separate work.
+
+## Database container remediation
+
+The [upstream image scan](https://github.com/ChandraLKaikala/fde-seven-project-lab/actions/runs/51826601466/job/160225525328) reported CVE-2025-68121 in the Go standard library embedded in gosu on all three database images. Package detection alone does not establish exploitability. The [database Dockerfile](../platform/runtime/database/Dockerfile) preserves the original image digests and entrypoints, rebuilds [gosu 1.20](https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565) using Go 1.27.5, checks the source archive and module checksums, and tests switching to the database user. Use a recent Docker BuildKit with ADD checksum support. Alpine BusyBox and selected Debian runtime packages receive updates from their own distribution. These repository updates vary over time. Use a fresh build to pick up fixes.
+
+From the repository root, run the following with Docker Compose and Python 3.
+
+```sh
+docker compose -f compose.yaml -f compose.pgvector.yaml build --no-cache postgres mongo vector-db
+docker compose -f compose.yaml -f compose.pgvector.yaml up -d --wait postgres mongo vector-db
+bash scripts/audit-compose.sh --running
+```
+
+Workbench integration runs this audit after the service and pgvector checks. It exports the exact images by running container image ID, one at a time, without exporting database volumes. The scanner receives a read-only tarball and an ephemeral cache. Missing inventories, incorrect helper versions, scanner errors and critical gosu findings fail the check. All high and critical findings are printed, including unfixed OS issues. The separate upstream scan continues to show the original base images and Ollama.
+
+[Debian CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) remains open for libxml2 on Trixie at review time. Monitor the vendor tracker and repeat the fresh build and scan when a stable fix arrives. Avoid mixing unstable packages into the pgvector image. To roll back, revert the Dockerfile and Compose changes together and recreate the affected services with the prior reviewed images. Retain the existing named volumes.

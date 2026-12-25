@@ -19,7 +19,7 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes: ["review-data:/data"]
   postgres:
-    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    build: {context: ./platform/runtime/database, target: db-postgres}
     environment: {POSTGRES_USER: fde, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-local-demo-only}", POSTGRES_DB: fde}
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
@@ -66,7 +66,7 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes: ["eval-data:/data"]
   mongo:
-    image: mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208
+    build: {context: ./platform/runtime/database, target: db-mongo}
     volumes: ["mongo-data:/data/db"]
     healthcheck:
       test: ["CMD","mongosh","--quiet","--eval","db.adminCommand('ping').ok"]
