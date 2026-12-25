@@ -60,3 +60,9 @@ A tutorial-aligned, independently written portfolio of seven Forward Deployed En
 **Deployment:** GitHub Pages hosts an interactive browser-local version. It does not host Python/Go servers or databases; the complete Compose stack does. No paid cloud resources are assumed.
 
 Never use real supplier documents, employee identifiers, payment details, or credentials with this demo. For real deployment add external authentication, TLS, rate limiting, backups, retention, load tests and security review.
+
+### Live activity and verification
+
+The [seven-stage LinkedIn roadmap](https://www.linkedin.com/posts/arabinda-pani-56783320_if-i-had-to-become-a-forward-deployed-engineer-share-7538584969921658880-nG-o/) maps to the [implementation and limitations](docs/tutorial-alignment.md). In Compose the dashboard polls aggregate counters for requirements, unresolved invoice reviews, completed evaluation runs and open tasks. Counts are independent observations across services, not a transaction. The evaluation service uses a single writer per data directory and rebuilds its counter from the run journal at startup. Browser-only mode uses local data and cross-tab updates. Use fictional data only. The local demo credentials and local storage are unsuitable for a public production tenant.
+
+[Optional Databricks Free Edition verification](06-ai-evaluations/README.md#optional-databricks-free-edition-verification) checks evaluation metrics through a parameterized serverless query. The Docker stack and databases remain separate. Review amounts require plain nonnegative decimals with at most 16 integer digits and two decimal places. Nonfinite KPI values and whitespace-only approval reasons are rejected.

@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 from contextlib import contextmanager
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 import pdfplumber
 
 app = FastAPI(title="Northstar Document Review")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http://127.0.0.1:5173"], allow_methods=["GET","POST"],allow_headers=["Content-Type"])
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http://127.0.0.1:5173"], allow_methods=["GET","POST","PUT"],allow_headers=["Content-Type"])
 DB=os.getenv("REVIEW_DB","review.db")
 @contextmanager
 def db():
@@ -48,10 +48,13 @@ def validate(d):
         if datetime.strptime(d.get("date") or "","%Y-%m-%d").date().isoformat()!=d["date"]: raise ValueError()
     except (ValueError,TypeError): errors.append("Date must be YYYY-MM-DD")
     try:
-        vals=[Decimal(d[k]) for k in ("net","vat","total")]
-        if any(not v.is_finite() or v<0 or v.as_tuple().exponent < -2 for v in vals): raise InvalidOperation
+        amounts = [d[k] for k in ("net", "vat", "total")]
+        if any(not isinstance(v, str) or not re.fullmatch(r"[0-9]{1,16}(?:[.][0-9]{1,2})?", v)
+               for v in amounts):
+            raise InvalidOperation
+        vals = [Decimal(v) for v in amounts]
         if vals[0]+vals[1]!=vals[2]: errors.append("Net + VAT does not equal total")
-    except (InvalidOperation,TypeError,KeyError): errors.append("Amounts must be nonnegative decimal values with at most two fractional digits")
+    except (InvalidOperation,TypeError,KeyError): errors.append("Amounts must be nonnegative decimal values with at most two fractional digits and 16 integer digits")
     desc=(d.get("description") or "").lower()
     gl=next((code for term,code in [("cleaning","6100"),("schoonmaak","6100"),("reinigung","6100"),("nettoyage","6100"),("repair","6200"),("reparatie","6200"),("reparatur","6200"),("réparation","6200"),("office","6300"),("kantoor","6300"),("büro","6300"),("bureau","6300"),("travel","6400"),("reis","6400"),("reise","6400"),("voyage","6400")] if term in desc),None)
     if not gl: errors.append("No GL suggestion; manual correction required")
@@ -82,6 +85,7 @@ def file_text(name,body):
 class TextDocument(BaseModel):
     text: str=Field(min_length=1,max_length=100000)
 class Decision(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     action: Literal["approved","rejected","correction_requested"]
     reason: str=Field(min_length=3,max_length=1000)
 
@@ -126,6 +130,12 @@ def upload(file:UploadFile=File(...),kind:Literal["invoice","receipt"]="invoice"
     except (ValueError,UnicodeError,OSError,subprocess.SubprocessError): raise HTTPException(422,"Unable to extract document using local parser")
     if not txt.strip(): raise HTTPException(422,"No text extracted")
     return create_review(txt)
+@app.get("/activity")
+def activity():
+    with db() as c:
+        pending = c.execute("SELECT count(*) FROM reviews WHERE status IN ('pending','correction_requested')")
+        return {"count": pending.fetchone()[0]}
+
 @app.get("/reviews")
 def reviews():
     with db() as c:
@@ -146,6 +156,7 @@ def history(pk:int):
     with db() as c: return [dict(r) for r in c.execute("SELECT * FROM history WHERE review_id=? ORDER BY id",(pk,))]
 
 class Correction(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     type:Literal["invoice","receipt","unknown"]
     vendor:str|None=None
     document_number:str|None=None

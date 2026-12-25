@@ -1,0 +1,39 @@
+import {test,expect} from '@playwright/test';
+test('overview tracks other tabs without reloading or losing a delivery case',async({context,page})=>{
+  const url=process.env.FDE_TEST_URL||'http://127.0.0.1:4173/';
+  await page.goto(url);
+  const metric=page.locator('.activity-metric').filter({hasText:'Open tasks'}).locator('strong');
+  await expect(metric).toHaveText(/^\d+$/);
+  const initial=Number(await metric.innerText());
+  await page.getByRole('button',{name:'Start delivery case'}).click();
+  const other=await context.newPage();
+  await other.goto(url+'#deployment');
+  const title='Live task '+Date.now();
+  await other.getByLabel('New task').fill(title);
+  await other.getByRole('button',{name:'Add task'}).click();
+  const task=other.locator('.record').filter({hasText:title});
+  await expect(task).toBeVisible();
+  await expect(metric).toHaveText(String(initial+1),{timeout:18000});
+  await task.getByRole('button',{name:'Complete',exact:true}).click();
+  await expect(metric).toHaveText(String(initial),{timeout:18000});
+  await expect(page.getByRole('button',{name:'Run next stage'})).toBeVisible();
+});
+
+test('slow browser evaluation cannot overwrite newer workspace data',async({page})=>{
+  test.skip(!!process.env.FDE_TEST_URL,'Browser-local storage only');
+  await page.goto('http://127.0.0.1:4173/#eval');
+  // Simulate another writer while the request is in flight. No real GitHub traffic.
+  await page.route('https://api.github.com/repos/example/sample/**',async route=>{
+    if(route.request().url().endsWith('/releases/latest')){
+      await page.evaluate(()=>localStorage.setItem('fde-workbench-v1',JSON.stringify({tasks:[{id:'1',title:'Keep me',done:false}]})));
+      return route.fulfill({status:404,json:{}});
+    }
+    return route.fulfill({json:[{sha:'123456789abc',commit:{message:'fix: test'}}]});
+  });
+  await page.getByLabel('Public GitHub repository').fill('example/sample');
+  await page.getByRole('button',{name:'Run evaluation'}).click();
+  await expect(page.getByRole('alert')).toContainText('Workspace changed');
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fde-workbench-v1')));
+  expect(saved.tasks[0].title).toBe('Keep me');
+  expect(saved.runs).toBeUndefined();
+});

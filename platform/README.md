@@ -24,3 +24,24 @@ docker compose restart portal
 When switching back, run the default Compose command again. The additional local database volume persists. Knowledge uploads require the finance demo key; public documents cannot link to restricted source IDs. Graph retrieval expands explicit links and corrective mode uses a bounded synonym retry. The optional ColPali CLI is separate to avoid a large model download.
 
 Agent chat and writing use Ollama; the binary calculator works independently. Article output requires human review. Evaluations accept a public GitHub URL or owner/repo, using an anonymous bounded API request. Docker media uploads are limited to 10 MB and remain in a named volume; Pages media stays in IndexedDB. Do not expose these unauthenticated demo services to the internet.
+
+## Checking live activity
+
+Keep Overview visible in one window. In another window on the same origin, add a fictional task in Production deployment. Open tasks should rise by one. Mark the task complete and check that the count returns to its original value. Any in-progress delivery case in the first window should stay open.
+
+- **Browser mode** updates the overview on storage changes in other tabs of the same browser profile. A stale write detected after a long operation fails with a retry message. Save any unsent notes before reloading, inspect the latest records and retry. Browser storage provides no transaction isolation across tabs.
+- **Docker mode** reads counters every 10 seconds and checks reachability for all seven modules every 30 seconds. Each interval starts after the previous check finishes. Reads time out after six seconds. Hidden tabs pause and resynchronize when visible. Use **Refresh status** for an immediate check.
+- **Both modes** refresh counts at each delivery checkpoint. Live updates apply to Overview metrics and service status. Reopen an individual project to load other users' changes before editing its records.
+
+A dash indicates missing or unavailable data. Zero means an empty result. The last check time records a refresh attempt, including partial failures. Reachability reflects each service's health endpoint and does not verify optional model availability.
+
+| Metric | Docker gateway GET path | Count |
+| --- | --- | --- |
+| Requirements | `/api/discovery/activity` | All saved requirements |
+| Review queue | `/api/review/activity` | Pending reviews and correction requests |
+| Evaluation runs | `/api/eval/activity` | Persisted runs across restarts |
+| Open tasks | `/api/deployment/api/activity` | All incomplete tasks |
+
+Each successful response contains only a count, for example `{"count":0}`. To diagnose a missing counter, check `docker compose ps` and request the affected path under `http://localhost:8080`. If the path returns 404 after upgrading, rebuild the portal and corresponding service together. For a timeout or 5xx, inspect that service's local logs and storage. Keep logs private. The dashboard does not download invoices, task titles or model outputs to compute these counts.
+
+From `platform/frontend`, run `node live.test.js` for the scheduler and partial failure tests. With dependencies and Playwright Chromium installed, run `VITE_PUBLIC_MODE=1 npm run build && npm run test:public` to include the browser tests. The suite starts its own local preview on port 4173.

@@ -4,3 +4,7 @@ Run `node run.mjs` using Node 22 for deterministic offline reference experiments
 
 ## v4 experiments
 The workbench accepts a public GitHub repository and uses up to 12 actual commit messages after its latest release (or recent commits if no release exists). Anonymous GitHub API limits apply; evidence and any truncation are displayed. Compare structured and compact prompts in LLM mode; reference and intentional regression stay deterministic. Reports retain mode, variant, source, output, independent scores, latency and human feedback. The strict scorer tests source fidelity, not general semantic quality.
+
+### Optional Databricks Free Edition verification
+
+Run `node run.mjs` here. With the trusted AWS workspace host, token and existing serverless SQL warehouse ID supplied through `DATABRICKS_HOST`, `DATABRICKS_TOKEN` and `DATABRICKS_WAREHOUSE_ID`, run `python serverless_check.py eval-report.json`. Only numeric scores leave the machine. One read-only SQL statement independently calculates counts, averages and cases below target for up to 100 cases. It consumes warehouse quota, creates no resources and exits nonzero for a regression or unavailable evidence. This verifies aggregation, not whether an LLM answer is factually correct. The Docker services still run separately.

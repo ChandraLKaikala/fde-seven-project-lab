@@ -1,3 +1,5 @@
+import {createReadStream} from 'node:fs';
+import {createInterface} from 'node:readline';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,10 +14,25 @@ const send=(res,status,value)=>{res.writeHead(status,{'Content-Type':'applicatio
 async function read(req){let size=0,parts=[];for await(const b of req){size+=b.length;if(size>100000)throw Error('Request too large');parts.push(b)}return JSON.parse(Buffer.concat(parts).toString()||'{}')}
 async function lines(name){try{return (await fs.readFile(path.join(DATA,name),'utf8')).split('\n').filter(Boolean).map(JSON.parse)}catch(e){if(e.code==='ENOENT')return [];throw e}}
 async function append(name,item){await fs.appendFile(path.join(DATA,name),JSON.stringify(item)+'\n')}
+// One writer per local evaluation service. Rebuild the count on restart
+// without retaining historical model outputs in memory.
+let completed = 0;
+try {
+  const input = createReadStream(path.join(DATA, 'runs.jsonl'));
+  for await (const line of createInterface({input, crlfDelay: Infinity})) {
+    if (!line.trim()) continue;
+    const report = JSON.parse(line);
+    if (!report.id || !Array.isArray(report.results)) throw Error('Invalid run history');
+    completed++;
+  }
+} catch (err) {
+  if (err.code !== 'ENOENT') throw err;
+}
 const srv=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  try{
  if(req.method==='GET'&&url.pathname==='/health')return send(res,200,{status:'ok'});
+ if(req.method==='GET'&&url.pathname==='/activity')return send(res,200,{count:completed});
  if(req.method==='GET'&&url.pathname==='/dataset')return send(res,200,dataset);
  if(req.method==='GET'&&url.pathname==='/runs')return send(res,200,(await lines('runs.jsonl')).reverse().slice(0,100));
  if(req.method==='GET'&&url.pathname==='/feedback')return send(res,200,(await lines('feedback.jsonl')).reverse().slice(0,100));
@@ -37,7 +54,7 @@ const srv=http.createServer(async(req,res)=>{
     }
     const averages=Object.fromEntries(['accuracy','completeness','formatting'].map(k=>[k,results.reduce((s,r)=>s+r.scores[k],0)/results.length]));
     const report={id:randomUUID(),timestamp:new Date().toISOString(),mode:body.mode,variant,source:evidence?{repo:evidence.repo,description:evidence.source,notice:evidence.notice,total:evidence.total} : null,averages,results,passed:Object.values(averages).every(x=>x===1)};
-    await append('runs.jsonl',report);return send(res,201,report);
+    await append('runs.jsonl',report);completed++;return send(res,201,report);
    }finally{busy=false}
  }
  if(req.method==='POST'&&url.pathname==='/feedback'){
