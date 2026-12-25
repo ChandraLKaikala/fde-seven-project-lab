@@ -2,7 +2,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import unittest
 
-from scripts.check_image_report import check
+from scripts.check_image_report import MONGO_TOOLS, check
 
 
 class DatabaseReports(unittest.TestCase):
@@ -35,7 +35,15 @@ class DatabaseReports(unittest.TestCase):
         yaml = {"Class": "lang-pkgs", "Target": "Node.js", "Type": "node-pkg",
                 "Packages": [{"Name": "js-yaml", "Version": "3.15.3"}]}
         with redirect_stdout(StringIO()):
-            check("mongo", {"Results": [self.os, self.helper, yaml]})
+            tools = [dict(self.helper, Target=name) for name in sorted(MONGO_TOOLS)]
+            self.assertEqual(len(tools), 8)
+            check("mongo", {"Results": [self.os, self.helper, yaml, *tools]})
+            with self.assertRaisesRegex(ValueError, "Missing MongoDB tools"):
+                check("mongo", {"Results": [self.os, self.helper, yaml, *tools[1:]]})
+            tools[0]["Vulnerabilities"] = [{"Severity": "HIGH", "PkgName": "stdlib",
+                                           "InstalledVersion": "1.27.3", "VulnerabilityID": "CVE-2026-97044"}]
+            with self.assertRaisesRegex(ValueError, "vulnerable tools"):
+                check("mongo", {"Results": [self.os, self.helper, yaml, *tools]})
             for extra in ([], [dict(yaml, Packages=[{"Name": "js-yaml", "Version": "3.13.1"}])],
                           [dict(yaml, Vulnerabilities=[{"PkgName": "js-yaml", "Severity": "HIGH",
                                                        "InstalledVersion": "3.15.3", "VulnerabilityID": "test"}])]):

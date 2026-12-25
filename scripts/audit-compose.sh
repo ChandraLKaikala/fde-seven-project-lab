@@ -44,9 +44,13 @@ if [[ "${1:-}" == --running ]]; then
       docker exec "$cid" sh -ec '
         dpkg-query -W mongodb-database-tools
         for tool in bsondump mongodump mongoexport mongofiles mongoimport mongorestore mongostat mongotop; do
-          "$tool" --version
+          version=$("$tool" --version)
+          echo "$version"
+          echo "$version" | grep -F "100.20.1+lab.1"
         done
       '
+      docker run --rm --init --network none --user mongodb -e HOME=/tmp --entrypoint bash \
+        -i "$image" -s < scripts/test-mongo-tools.sh
     fi
     docker image save "$image" > "$cache/image.tar"
     docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \

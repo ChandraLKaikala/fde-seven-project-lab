@@ -7,7 +7,22 @@ RUN tar -xzf /tmp/gosu.tar.gz --strip-components=1 \
  && CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -o /out/gosu . \
  && /out/gosu --version | grep -F '1.20 (go1.27.5 '
 
+# Use the same Ubuntu libraries as the runtime for CGO and Kerberos.
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS compiler
+FROM mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208 AS mongo-tools
+COPY --from=compiler /usr/local/go /usr/local/go
+ENV PATH=/usr/local/go/bin:${PATH} GOTOOLCHAIN=local CGO_ENABLED=1
+WORKDIR /build
+RUN apt-get -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update \
+ && DEBIAN_FRONTEND=noninteractive apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends gcc libc6-dev libkrb5-dev
+ADD --checksum=sha256:f7cf82a58c73bbf5ebe80a1fba787dc0b75d481c6e8b31a81e30cce10efc4086 https://codeload.github.com/mongodb/mongo-tools/tar.gz/99fd6bc7140e31e0287a9b4ef7e03194d834c7f0 /tmp/tools.tar.gz
+RUN tar -xzf /tmp/tools.tar.gz --strip-components=1
+COPY mongo-tools.sum build-tools.sh ./
+RUN sh build-tools.sh
+
 FROM mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208 AS db-mongo
+COPY --from=mongo-tools /out/bin/ /usr/bin/
+COPY --from=mongo-tools /out/docs/ /usr/share/doc/mongo-tools-lab/
 COPY --from=helper /out/gosu /usr/local/bin/gosu
 ENV GOSU_VERSION=1.20
 # Match docker-library/mongo's standalone bundle and /js-yaml.js symlink.
