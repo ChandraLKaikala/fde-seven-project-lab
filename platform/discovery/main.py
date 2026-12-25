@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import os, sqlite3
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 
 app=FastAPI(title="Discovery Workspace")
@@ -19,35 +19,48 @@ def db():
         yield con;con.commit()
     except Exception: con.rollback();raise
     finally:con.close()
-class Req(BaseModel):
+class WorkshopInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
+
+class Req(WorkshopInput):
     title:str=Field(min_length=3,max_length=200)
     stakeholder:str=Field(min_length=2,max_length=100)
     acceptance:str=Field(min_length=5,max_length=1000)
     priority:Literal["must","should","could","wont"]="must"
     status:Literal["proposed","accepted","implemented","verified"]="proposed"
-class Interview(BaseModel):
+class Interview(WorkshopInput):
     stakeholder:str=Field(min_length=2,max_length=100)
     question:str=Field(min_length=3,max_length=1000)
     finding:str=Field(min_length=3,max_length=2000)
-class Risk(BaseModel):
+class Risk(WorkshopInput):
     title:str=Field(min_length=3,max_length=200)
     owner:str=Field(min_length=2,max_length=100)
     likelihood:int=Field(ge=1,le=5)
     impact:int=Field(ge=1,le=5)
     mitigation:str=Field(min_length=3,max_length=1000)
     status:Literal["open","mitigated"]="open"
-class KPI(BaseModel):
+class KPI(WorkshopInput):
     name:str=Field(min_length=3,max_length=100)
     baseline:float
     target:float
     actual:float|None=None
     unit:str=Field(min_length=1,max_length=50)
-def records(table):
-    with db() as c:return [dict(r) for r in c.execute(f"SELECT * FROM {table} ORDER BY id")]
+@app.get("/activity")
+def activity():
+    with db() as c:
+        return {"count": c.execute("SELECT count(*) FROM requirements").fetchone()[0]}
+
 @app.get("/health")
 def health():return {"status":"ok"}
+
 @app.get("/workspace")
-def workspace():return {"requirements":records("requirements"),"interviews":records("interviews"),"kpis":records("kpis"),"risks":records("risks")}
+def workspace():
+    # Read one consistent snapshot even if another workshop attendee edits a row.
+    with db() as c:
+        c.execute("BEGIN")
+        return {table: [dict(row) for row in c.execute(f"SELECT * FROM {table} ORDER BY id")]
+                for table in ("requirements", "interviews", "kpis", "risks")}
+
 @app.post("/requirements",status_code=201)
 def requirement(v:Req):
     with db() as c:

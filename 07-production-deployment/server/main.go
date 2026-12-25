@@ -27,6 +27,17 @@ func main(){
  mediaDir:=os.Getenv("MEDIA_DIR");if mediaDir==""{mediaDir="./media"};if err:=os.MkdirAll(mediaDir,0700);err!=nil{log.Fatal(err)}
  mountMedia(mux,client.Database("fde_lab").Collection("media"),mediaDir)
  mux.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){ctx,c:=context.WithTimeout(r.Context(),2*time.Second);defer c();if client.Ping(ctx,readpref.Primary())!=nil{write(w,503,map[string]string{"status":"unavailable"});return};write(w,200,map[string]string{"status":"ok"})})
+ mux.HandleFunc("GET /api/activity", func(w http.ResponseWriter, r *http.Request) {
+    ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+    defer cancel()
+    count, err := col.CountDocuments(ctx, bson.M{"done": false})
+    w.Header().Set("Cache-Control", "no-store")
+    if err != nil {
+        write(w, 503, map[string]string{"error": "activity unavailable"})
+        return
+    }
+    write(w, 200, map[string]int64{"count": count})
+ })
  mux.HandleFunc("GET /api/tasks",func(w http.ResponseWriter,r *http.Request){ctx,c:=context.WithTimeout(r.Context(),5*time.Second);defer c();cur,e:=col.Find(ctx,bson.M{},options.Find().SetLimit(100));if e!=nil{write(w,500,map[string]string{"error":"database"});return};defer cur.Close(ctx);items:=[]Task{};if e=cur.All(ctx,&items);e!=nil{write(w,500,map[string]string{"error":"database"});return};write(w,200,items)})
  mux.HandleFunc("POST /api/tasks",func(w http.ResponseWriter,r *http.Request){r.Body=http.MaxBytesReader(w,r.Body,8192);var t Task;if json.NewDecoder(r.Body).Decode(&t)!=nil||strings.TrimSpace(t.Title)==""||len(t.Title)>200{write(w,400,map[string]string{"error":"title required, max 200"});return};t.ID=primitive.NewObjectID();t.Done=false;ctx,c:=context.WithTimeout(r.Context(),5*time.Second);defer c();if _,e:=col.InsertOne(ctx,t);e!=nil{write(w,500,map[string]string{"error":"database"});return};write(w,201,t)})
  mux.HandleFunc("PATCH /api/tasks/{id}",func(w http.ResponseWriter,r *http.Request){id,e:=primitive.ObjectIDFromHex(r.PathValue("id"));if e!=nil{write(w,400,map[string]string{"error":"invalid id"});return};ctx,c:=context.WithTimeout(r.Context(),5*time.Second);defer c();res,e:=col.UpdateOne(ctx,bson.M{"_id":id},bson.M{"$set":bson.M{"done":true}});if e!=nil{write(w,500,map[string]string{"error":"database"});return};if res.MatchedCount==0{write(w,404,map[string]string{"error":"not found"});return};write(w,200,map[string]bool{"done":true})})
