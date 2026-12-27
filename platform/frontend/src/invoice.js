@@ -21,6 +21,7 @@ export function nextRevision(row, input) {
 // Resolve each semantic field once across every recognized spelling.
 // Return an empty editable field for conflicting evidence.
 export function extract(text) {
+  text = text.normalize('NFC');
   const fields = new Map();
   for (const line of text.split(/\r?\n/)) {
     const i = line.indexOf(':');
@@ -34,8 +35,8 @@ export function extract(text) {
     const unique = new Set(values.map(v=>money && /^\d+,\d{2}$/.test(v) ? v.replace(',','.') : v));
     return unique.size === 1 ? [...unique][0] : '';
   }
-  const receipt=/^[^\S\r\n]*(receipt|bon|quittung|reçu)\b/im.test(text);
-  const invoice=/^[^\S\r\n]*(invoice|factuur|rechnung|facture)\b/im.test(text);
+  const receipt=/^[^\S\r\n]*(receipt|bon|quittung|reçu|bonnummer|numéro de reçu)(?![\p{L}\p{N}_])/imu.test(text);
+  const invoice=/^[^\S\r\n]*(invoice|factuur|rechnung|facture|factuurnummer|rechnungsnummer|numéro de facture)(?![\p{L}\p{N}_])/imu.test(text);
   return {
     type:receipt===invoice?'unknown':receipt?'receipt':'invoice',
     vendor:value(['vendor','supplier','leverancier','lieferant','fournisseur']),
@@ -74,6 +75,13 @@ export function checks(row,rows) {
   return validate(row,key && rows.some(x=>x.id!==row.id && x.status!=='rejected' && identity(x)===key));
 }
 
+const GL_TERMS = {
+  '6100': 'cleaning schoonmaak schoonmaakkosten schoonmaakdienst reinigung reinigungskosten nettoyage'.split(' '),
+  '6200': 'repair repairs reparatie reparaties reparatiekosten reparatur reparaturen reparaturkosten réparation réparations'.split(' '),
+  '6300': 'office offices kantoor kantoorartikelen kantoorkosten kantoormateriaal büro bürobedarf büromaterial bürokosten bureau bureaux'.split(' '),
+  '6400': 'travel travelling traveling reis reizen reiskosten reise reisen reisekosten voyage voyages'.split(' '),
+};
+
 function validate(d,duplicate){
  let errors=[];for(const k of ['vendor','document_number','date','currency','net','vat','total'])if(!d[k])errors.push('Missing '+k);
  if(!['invoice','receipt'].includes(d.type))errors.push('Unknown document type');
@@ -82,9 +90,9 @@ function validate(d,duplicate){
  if(!validDate)errors.push('Date must be YYYY-MM-DD');
  const issue=amountError(d);
  if(issue)errors.push(issue);
- const matches=[['cleaning','6100'],['schoonmaak','6100'],['reinigung','6100'],['nettoyage','6100'],['repair','6200'],['reparatie','6200'],['reparatur','6200'],['réparation','6200'],['office','6300'],['kantoor','6300'],['büro','6300'],['bureau','6300'],['travel','6400'],['reis','6400'],['reise','6400'],['voyage','6400']].filter(([w])=>(d.description||'').toLowerCase().includes(w));
- const accounts=new Set(matches.map(([,code])=>code));
- const gl=accounts.size===1 ? [...accounts][0] : null;
+ const words=new Set((d.description||'').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}_]+/gu)||[]);
+ const accounts=Object.keys(GL_TERMS).filter(code=>GL_TERMS[code].some(term=>words.has(term)));
+ const gl=accounts.length===1 ? accounts[0] : null;
  if(!gl)errors.push('No GL suggestion; manual review required');
  if(duplicate)errors.push('Possible duplicate');
  return {...d,errors,gl_account:gl}

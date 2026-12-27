@@ -97,3 +97,28 @@ test('active conflicts are symmetric, exclude rejected rows and preserve punctua
   assert.deepEqual(checks(a,[a,{...b,document_number:'A-1'}]).errors,[]);
   assert.ok(checks(b,[{...a,status:'approved'}]).errors.includes('Possible duplicate'));
 });
+
+test('localized number labels identify the kind and expose conflicting headings',()=>{
+  for (const [label,kind,other] of [
+    ['Factuurnummer','invoice','BON'],['Rechnungsnummer','invoice','QUITTUNG'],
+    ['Nume\u0301ro de facture','invoice','REÇU'],['Numéro de reçu','receipt','FACTURE'],
+    ['Bonnummer','receipt','FACTUUR']
+  ]) {
+    const text=label+': 44';
+    assert.equal(extract(text).type,kind);
+    assert.equal(extract(text).document_number,'44');
+    assert.equal(extract(other+'\n'+text).type,'unknown');
+  }
+});
+
+test('price and reissue text cannot authorize travel coding',()=>{
+  for (const [description,account] of [
+    ['Preis',null],['Reissue',null],['Officer',null],['Bürobedarf Preis','6300'],
+    ['Reisekosten','6400'],['Reiskosten','6400'],['Re\u0301paration','6200'],
+    ['Kantoorartikelen','6300'],['Office / travel',null]
+  ]) {
+    const result=checks({...extract(sample),description},[]);
+    assert.equal(result.gl_account,account,description);
+    assert.equal(result.errors.length>0,account===null,description);
+  }
+});
