@@ -31,6 +31,7 @@ def db():
     finally: conn.close()
 
 def extract(text):
+    text = unicodedata.normalize('NFC', text)
     def field(name, money=False):
         pattern = r"(?im)^[^\S\r\n]*(?:" + name + r")[^\S\r\n]*:([^\r\n]*)"
         observed = set()
@@ -42,8 +43,8 @@ def extract(text):
         # No first/last value wins when the source contradicts itself.
         return (observed.pop() or None) if len(observed) == 1 else None
 
-    receipt = re.search(r"(?im)^[^\S\r\n]*(?:receipt|bon|quittung|reçu)\b",text)
-    invoice = re.search(r"(?im)^[^\S\r\n]*(?:invoice|factuur|rechnung|facture)\b",text)
+    receipt = re.search(r"(?im)^[^\S\r\n]*(?:receipt|bon|quittung|reçu|bonnummer|numéro de reçu)\b",text)
+    invoice = re.search(r"(?im)^[^\S\r\n]*(?:invoice|factuur|rechnung|facture|factuurnummer|rechnungsnummer|numéro de facture)\b",text)
     kind = "unknown" if bool(receipt) == bool(invoice) else "receipt" if receipt else "invoice"
     return {
         "type":kind,
@@ -54,6 +55,13 @@ def extract(text):
         "total":field("total|totaal|gesamt",money=True),
         "description":field("description|omschrijving|beschreibung")
     }
+
+GL_TERMS = {
+    "6100": frozenset("cleaning schoonmaak schoonmaakkosten schoonmaakdienst reinigung reinigungskosten nettoyage".split()),
+    "6200": frozenset("repair repairs reparatie reparaties reparatiekosten reparatur reparaturen reparaturkosten réparation réparations".split()),
+    "6300": frozenset("office offices kantoor kantoorartikelen kantoorkosten kantoormateriaal büro bürobedarf büromaterial bürokosten bureau bureaux".split()),
+    "6400": frozenset("travel travelling traveling reis reizen reiskosten reise reisen reisekosten voyage voyages".split()),
+}
 
 def validate(d):
     errors=[]
@@ -72,8 +80,9 @@ def validate(d):
         vals = [Decimal(v) for v in amounts]
         if vals[0]+vals[1]!=vals[2]: errors.append("Net + VAT does not equal total")
     except (InvalidOperation,TypeError,KeyError): errors.append("Amounts must be nonnegative decimal values with at most two fractional digits and 16 integer digits")
-    desc=(d.get("description") or "").lower()
-    accounts={code for term,code in [("cleaning","6100"),("schoonmaak","6100"),("reinigung","6100"),("nettoyage","6100"),("repair","6200"),("reparatie","6200"),("reparatur","6200"),("réparation","6200"),("office","6300"),("kantoor","6300"),("büro","6300"),("bureau","6300"),("travel","6400"),("reis","6400"),("reise","6400"),("voyage","6400")] if term in desc}
+    desc = unicodedata.normalize("NFC", d.get("description") or "").lower()
+    words = set(re.findall(r"\w+", desc))
+    accounts = {code for code, terms in GL_TERMS.items() if not terms.isdisjoint(words)}
     gl = accounts.pop() if len(accounts) == 1 else None
     if not gl: errors.append("No GL suggestion; manual correction required")
     return errors,gl

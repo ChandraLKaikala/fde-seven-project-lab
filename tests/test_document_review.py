@@ -213,3 +213,30 @@ class ApprovalConflicts(unittest.TestCase):
         for number in ("INV-2026-17","INV2026017"):
             distinct = self.submit(SAMPLE.replace("Tulip Office Supplies","Café Goods").replace(row["document_number"],number))
             self.assertEqual(distinct["errors"],[])
+
+class InvoiceLanguageEvidence(unittest.TestCase):
+    def test_number_labels_contribute_type_evidence(self):
+        for label, kind, other in [
+            ("Factuurnummer", "invoice", "BON"),
+            ("Rechnungsnummer", "invoice", "QUITTUNG"),
+            ("Nume\u0301ro de facture", "invoice", "REÇU"),
+            ("Numéro de reçu", "receipt", "FACTURE"),
+            ("Bonnummer", "receipt", "FACTUUR"),
+        ]:
+            with self.subTest(label=label):
+                text = f"{label}: 44"
+                self.assertEqual(mod.extract(text)["type"], kind)
+                self.assertEqual(mod.extract(text)["document_number"], "44")
+                self.assertEqual(mod.extract(other + "\n" + text)["type"], "unknown")
+
+    def test_gl_matches_words_without_classifying_unrelated_prices(self):
+        for description, account in [
+            ("Preis", None), ("Reissue", None), ("Officer", None),
+            ("Bürobedarf Preis", "6300"), ("Reisekosten", "6400"),
+            ("Reiskosten", "6400"), ("Re\u0301paration", "6200"),
+            ("Kantoorartikelen", "6300"), ("Office / travel", None),
+        ]:
+            with self.subTest(description=description):
+                errors, gl = mod.validate({**mod.extract(SAMPLE), "description": description})
+                self.assertEqual(gl, account)
+                self.assertEqual(bool(errors), account is None)

@@ -22,7 +22,7 @@ Blank labels remain missing even when the next line contains another field. Loca
 
 ## Ambiguous evidence and duplicate review
 
-The label parser leaves a field empty when repeated labels or their language aliases disagree. Identical repeats and equivalent two-place comma decimals are accepted. A document containing both invoice and receipt markers has unknown type. Multiple matching GL accounts require a correction. Check the original document before supplying a value. These rules do not reconstruct missing data or re-extract older sources.
+The label parser leaves a field empty when repeated labels or their language aliases disagree. Identical repeats and equivalent two-place comma decimals are accepted. Localized number labels such as `Bonnummer` and `Rechnungsnummer` also identify the document type. A document containing both invoice and receipt markers has unknown type. Both browser and server paths normalize accents and match complete GL keywords and listed compounds, including `Kantoorartikelen` and `Reisekosten`. Unlisted compounds need manual review. For example, `Preis` does not imply travel. Multiple matching GL accounts require a correction. Check the original document before supplying a value. These rules do not reconstruct missing data or re-extract older sources.
 
 Duplicate review uses both vendor and document number. It normalizes Unicode NFC, lowercase and runs of whitespace. Punctuation and leading zeros remain significant. Pending, correction-requested and approved records reserve the identity. Rejected records keep their history and no longer block resubmission. If two pending records collide, check the originals, reject the redundant copy or correct its identity, then reload the queue. An approved record remains final.
 
