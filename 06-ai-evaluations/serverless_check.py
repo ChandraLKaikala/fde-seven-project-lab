@@ -30,10 +30,13 @@ def read_json(stream, limit):
             raise ValueError("Duplicate JSON key")
         return obj
 
+    def reject_constant(value):
+        raise ValueError("Nonfinite JSON number")
+
     raw = stream.read(limit + 1)
     if len(raw) > limit:
         raise ValueError("JSON document too large")
-    return json.loads(raw, object_pairs_hook=unique)
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant)
 
 
 def prepare(report):
@@ -103,7 +106,7 @@ def main():
         raise ValueError("Expected an AWS Free Edition workspace URL")
     if not re.fullmatch("[0-9a-f]{16}", warehouse):
         raise ValueError("Expected a warehouse ID")
-    body = {"warehouse_id": warehouse, "statement": SQL, "wait_timeout": "20s",
+    body = {"warehouse_id": warehouse, "statement": SQL, "wait_timeout": "50s",
             "on_wait_timeout": "CANCEL", "row_limit": 2,
             "parameters": [{"name": "scores", "value": json.dumps(scores, allow_nan=False)}]}
     token = os.environ["DATABRICKS_TOKEN"]
@@ -112,7 +115,7 @@ def main():
     req = Request(host + "/api/2.0/sql/statements", data=json.dumps(body).encode(),
                   headers={"Authorization": "Bearer " + token,
                            "Content-Type": "application/json"})
-    with build_opener(NoRedirect()).open(req, timeout=30) as response:
+    with build_opener(NoRedirect()).open(req, timeout=60) as response:
         summary = verify(report, read_json(response, 65536))
     print(json.dumps(summary))
     return int(summary["below_target"] > 0)
