@@ -16,3 +16,5 @@ The checker validates case order, score ranges and reported averages locally bef
 ### Experiment input handling
 
 The HTTP service accepts UTF-8 JSON objects up to 100,000 bytes. It returns 400 for malformed JSON, 413 for oversized requests and 422 for invalid fields. Choose `reference`, `llm` or `regression` and optionally `structured` or `compact`. Omit the repository for the built-in benchmark. Feedback requires a saved run and case, a pass/fail rating and a 3–2,000 character reason. Invalid requests leave history unchanged. Incomplete GitHub commit evidence fails the experiment. An explicitly empty comparison remains a valid no-changes case.
+
+The SQL statement waits up to 50 seconds for a cold warehouse before cancellation. The HTTP timeout is 60 seconds. The checker rejects nonfinite JSON constants.

@@ -99,6 +99,9 @@ class ServerlessReport(unittest.TestCase):
             api.read_json(BytesIO(b'{"cases":1,"cases":2}'),200)
         with self.assertRaises(ValueError):
             api.read_json(BytesIO(b'{}  '),2)
+        for constant in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(constant=constant), self.assertRaises(ValueError):
+                api.read_json(BytesIO(b'{"extra":' + constant + b"}"), 100)
 
     def test_invalid_local_averages_cost_no_query_and_valid_request_excludes_content(self):
         import json
@@ -124,6 +127,9 @@ class ServerlessReport(unittest.TestCase):
                 path.write_text(json.dumps(report))
                 opener.return_value.open.return_value=BytesIO(json.dumps(good).encode())
                 self.assertEqual(api.main(),0)
-                req=opener.return_value.open.call_args.args[0]
+                args, kwargs = opener.return_value.open.call_args
+                req = args[0]
+                self.assertEqual(json.loads(req.data)["wait_timeout"], "50s")
+                self.assertGreater(kwargs["timeout"], 50)
                 self.assertNotIn(b"sensitive text",req.data)
                 self.assertEqual(json.loads(json.loads(req.data)["parameters"][0]["value"]),[scores])
