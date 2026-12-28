@@ -95,6 +95,20 @@ class ServerlessReport(unittest.TestCase):
                     dict(status={"state":"PENDING"}),dict(result={"data_array":good["result"]["data_array"]*2})]:
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 api.verify(report,{**good,**bad})
+        for field, value in (
+            ("next_chunk_index", 1), ("next_chunk_internal_link", "/next"),
+            ("external_links", [{"row_count": 1}]), ("row_offset", 2),
+            ("row_count", True), ("chunk_index", 1),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Incomplete aggregate"):
+                api.verify(report, {**good, "result": {**good["result"], field: value}})
+        for manifest in (
+            {"total_chunk_count": 2},
+            {"format": "ARROW_STREAM"},
+            {"chunks": [{"row_count": 1, "row_offset": 8, "chunk_index": 0}]},
+        ):
+            with self.subTest(manifest=manifest), self.assertRaisesRegex(ValueError, "Incomplete aggregate"):
+                api.verify(report, {**good, "manifest": {**good["manifest"], **manifest}})
         with self.assertRaises(ValueError):
             api.read_json(BytesIO(b'{"cases":1,"cases":2}'),200)
         with self.assertRaises(ValueError):

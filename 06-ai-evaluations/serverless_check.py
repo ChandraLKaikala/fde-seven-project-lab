@@ -64,6 +64,33 @@ def prepare(report):
     return payload
 
 
+def has_inline_aggregate(manifest, result):
+    if not isinstance(manifest, dict) or not isinstance(result, dict):
+        return False
+    if (manifest.get("truncated", False) is not False
+            or manifest.get("format", "JSON_ARRAY") != "JSON_ARRAY"
+            or type(manifest.get("total_row_count")) is not int
+            or manifest["total_row_count"] != 1
+            or result.get("external_links") not in (None, [])
+            or any(result.get(key) is not None for key in
+                   ("next_chunk_link", "next_chunk_internal_link", "next_chunk_index"))):
+        return False
+    expected = {"row_count": 1, "row_offset": 0, "chunk_index": 0}
+
+    def matches_fields(obj, fields):
+        return all(key not in obj or (type(obj[key]) is int and obj[key] == value)
+                   for key, value in fields.items())
+
+    if not matches_fields(manifest, {"total_chunk_count": 1}) or not matches_fields(result, expected):
+        return False
+    if "chunks" in manifest:
+        chunks = manifest["chunks"]
+        if (not isinstance(chunks, list) or len(chunks) != 1 or not isinstance(chunks[0], dict)
+                or not expected.keys() <= chunks[0].keys() or not matches_fields(chunks[0], expected)):
+            return False
+    return True
+
+
 def verify(report, response):
     rows = prepare(report)
     if not isinstance(response, dict):
@@ -71,9 +98,7 @@ def verify(report, response):
     status, manifest, result = (response.get(key) for key in ("status", "manifest", "result"))
     if not isinstance(status, dict) or status.get("state") != "SUCCEEDED":
         raise ValueError("Warehouse check did not finish successfully")
-    if (not isinstance(manifest, dict) or manifest.get("truncated", False) is not False
-            or type(manifest.get("total_row_count")) is not int or manifest["total_row_count"] != 1
-            or not isinstance(result, dict) or result.get("next_chunk_link")):
+    if not has_inline_aggregate(manifest, result):
         raise ValueError("Incomplete aggregate")
     table = result.get("data_array")
     if (not isinstance(table, list) or len(table) != 1 or not isinstance(table[0], list)
