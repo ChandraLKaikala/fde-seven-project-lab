@@ -92,7 +92,8 @@ class ServerlessReport(unittest.TestCase):
         for bad in [dict(manifest={"total_row_count":True}),dict(manifest={"total_row_count":1,"truncated":True}),
                     dict(result={"data_array":["11110"]}), dict(result={"data_array":[["1",True,"1","1","0"]]}),
                     dict(result={"data_array":[["1","NaN","1","1","0"]]}),dict(result={}),
-                    dict(status={"state":"PENDING"}),dict(result={"data_array":good["result"]["data_array"]*2})]:
+                    dict(status={"state":"PENDING"}),
+                    dict(status={"state":"SUCCEEDED","error":{"message":"fixture"}}),dict(result={"data_array":good["result"]["data_array"]*2})]:
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 api.verify(report,{**good,**bad})
         for field, value in (
@@ -113,7 +114,7 @@ class ServerlessReport(unittest.TestCase):
             api.read_json(BytesIO(b'{"cases":1,"cases":2}'),200)
         with self.assertRaises(ValueError):
             api.read_json(BytesIO(b'{}  '),2)
-        for constant in (b"NaN", b"Infinity", b"-Infinity"):
+        for constant in (b"NaN", b"Infinity", b"-Infinity", b"1e999", b"-1e999"):
             with self.subTest(constant=constant), self.assertRaises(ValueError):
                 api.read_json(BytesIO(b'{"extra":' + constant + b"}"), 100)
 

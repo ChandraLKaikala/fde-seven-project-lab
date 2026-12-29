@@ -20,3 +20,5 @@ The HTTP service accepts UTF-8 JSON objects up to 100,000 bytes. It returns 400 
 The SQL statement waits up to 50 seconds for a cold warehouse before cancellation. The HTTP timeout is 60 seconds. The checker rejects nonfinite JSON constants.
 
 The checker requires a single inline aggregate and rejects contradictory chunk metadata or continuation links.
+
+The verifier rejects successful-looking warehouse replies that include an error and JSON numbers that overflow to infinity.
