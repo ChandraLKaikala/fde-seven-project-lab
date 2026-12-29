@@ -33,10 +33,16 @@ def read_json(stream, limit):
     def reject_constant(value):
         raise ValueError("Nonfinite JSON number")
 
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite JSON number")
+        return number
+
     raw = stream.read(limit + 1)
     if len(raw) > limit:
         raise ValueError("JSON document too large")
-    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant)
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant, parse_float=finite_float)
 
 
 def prepare(report):
@@ -96,7 +102,7 @@ def verify(report, response):
     if not isinstance(response, dict):
         raise ValueError("Expected warehouse response")
     status, manifest, result = (response.get(key) for key in ("status", "manifest", "result"))
-    if not isinstance(status, dict) or status.get("state") != "SUCCEEDED":
+    if not isinstance(status, dict) or status.get("state") != "SUCCEEDED" or status.get("error") is not None:
         raise ValueError("Warehouse check did not finish successfully")
     if not has_inline_aggregate(manifest, result):
         raise ValueError("Incomplete aggregate")
